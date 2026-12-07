@@ -1,0 +1,6 @@
+# local cache (thumbnails, discover responses) – rebuilt automatically
+.cache/
+
+# scratch / logs
+*.log
+*.tmp

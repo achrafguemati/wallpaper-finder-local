@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>WE overlay test</title>
+<style>
+  body { margin: 0; background: #16242c; color: #e8eef2; font: 14px "Segoe UI", sans-serif; }
+  .clientArea { position: absolute; inset: 20px; background: #1b2a33; overflow: hidden; }
+  .browseWallpaperSourceContainer { height: 70px; background: #243b47; display: flex; align-items: center; padding: 0 20px; gap: 8px; }
+  .source { display: inline-block; padding: 6px 12px; background: #e9e9e9; color: #111; text-decoration: none; border-radius: 4px; }
+  .grid { padding: 20px; }
+</style>
+</head>
+<body>
+<div class="clientArea">
+  <div class="browseWallpaperSourceContainer">
+    <a class="source" href="#" ng-click="setListSourceInstalled()">Installed</a>
+    <a class="source" href="#" ng-click="setListSourceRecorded('explore')" id="discover">Discover</a>
+    <a class="source" href="#" ng-click="setListSourceRecorded('workshop')">Workshop</a>
+  </div>
+  <div class="grid">Native Installed content (should be covered after clicking Discover).</div>
+</div>
+<script src="wallpaper-finder-we.js"></script>
+</body>
+</html>
