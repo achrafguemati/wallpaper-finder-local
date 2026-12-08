@@ -392,6 +392,13 @@ function Search-Desktophut {
     ConvertFrom-Desktophut ((Invoke-WebRequest @p).Content)
 }
 
+function Get-DesktophutSearchPage {
+    param([string]$Query, [int]$Page)
+    $q = [Uri]::EscapeDataString($Query)
+    $url = "https://www.desktophut.com/search?q=$q" + $(if ($Page -gt 1) { "&page=$Page" } else { '' })
+    ConvertFrom-Desktophut (Invoke-Page $url)
+}
+
 function Get-DesktophutPopular {
     ConvertFrom-Desktophut (Invoke-Page 'https://www.desktophut.com/popular-live-wallpapers')
 }
@@ -930,21 +937,39 @@ try {
                 $source = [string]$body.source
                 if ([string]::IsNullOrWhiteSpace($query)) { throw 'Type something to search for.' }
 
-                $items  = @()
+                $page = 1
+                if ($body.page) {
+                    $parsed = 0
+                    if ([int]::TryParse([string]$body.page, [ref]$parsed) -and $parsed -gt 0) { $page = $parsed }
+                }
+                if ($page -gt 100) { $page = 100 }
+
+                $motion = @()
+                $hut    = @()
                 $errors = @()
                 if ($source -eq 'all' -or $source -eq 'motionbgs') {
-                    try { $items += @(Search-MotionBgs $query) }
-                    catch { $errors += "motionbgs: $($_.Exception.Message)" }
+                    if ($page -eq 1) {
+                        try { $motion = @(Search-MotionBgs $query) }
+                        catch { $errors += "motionbgs: $($_.Exception.Message)" }
+                    }
                 }
                 if ($source -eq 'all' -or $source -eq 'desktophut') {
-                    try { $items += @(Search-Desktophut $query) }
+                    try {
+                        if ($page -eq 1) { $hut = @(Search-Desktophut $query) }
+                        else { $hut = @(Get-DesktophutSearchPage $query $page) }
+                    }
                     catch { $errors += "desktophut: $($_.Exception.Message)" }
                 }
-                if ($items.Count -eq 0 -and $errors.Count -gt 0) { throw ($errors -join ' | ') }
+
+                $results = @(Merge-Feeds $motion $hut 36)
+                if ($results.Count -eq 0 -and $errors.Count -gt 0) { throw ($errors -join ' | ') }
+                $hasMore = ($hut.Count -ge 12)
 
                 Send-Json $ctx ([pscustomobject]@{
-                    results = @($items)
+                    results = @($results)
                     errors  = @($errors)
+                    page    = $page
+                    hasMore = $hasMore
                 })
             }
             elseif ($req.HttpMethod -eq 'POST' -and $path -eq '/api/download') {

@@ -62,6 +62,14 @@ if ($Pagination) {
         if (($pages1 | Where-Object { $pages2 -contains $_ }).Count -gt 0) { $failures.Add('pagination: page 2 duplicates page 1') }
         $anime = Invoke-RestMethod -Uri "$base/api/discover?topic=anime&page=2" -Method Get -TimeoutSec 120
         if (-not $anime.results -or $anime.results.Count -lt 5) { $failures.Add('pagination: topic page 2 returned too few items') }
+
+        $s1 = Post-Json '/api/search' @{ q = 'anime'; source = 'all'; page = 1 }
+        $s2 = Post-Json '/api/search' @{ q = 'anime'; source = 'all'; page = 2 }
+        if ($s2.page -ne 2) { $failures.Add('search pagination: page=2 not echoed') }
+        if (-not $s2.results -or $s2.results.Count -lt 3) { $failures.Add('search pagination: page 2 returned too few items') }
+        $sp1 = @($s1.results | ForEach-Object { $_.page })
+        $sp2 = @($s2.results | ForEach-Object { $_.page })
+        if (($sp1 | Where-Object { $sp2 -contains $_ }).Count -gt 0) { $failures.Add('search pagination: page 2 duplicates page 1') }
         if ($failures.Count -eq 0) { Write-Host 'PASS pagination' -ForegroundColor Green }
     }
     catch {
