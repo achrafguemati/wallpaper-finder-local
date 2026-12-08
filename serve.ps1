@@ -654,7 +654,7 @@ function Get-Status {
         myprojects    = $MyProjects
         videos        = $videos.Count
         scenes        = $scenes.Count
-        engineRunning = [bool](Get-Process wallpaper64 -ErrorAction SilentlyContinue)
+        engineRunning = [bool](Get-EngineProcess)
         install       = $WeRoot
     }
 }
@@ -680,8 +680,12 @@ function Restart-Engine {
     [pscustomobject]@{ ok = $true; launched = $running }
 }
 
+function Get-EngineProcess {
+    Get-Process wallpaper64, wallpaper32 -ErrorAction SilentlyContinue | Select-Object -First 1
+}
+
 function Ensure-Engine {
-    if (Get-Process wallpaper64 -ErrorAction SilentlyContinue) { return $true }
+    if (Get-EngineProcess) { return $true }
 
     $launcher = Join-Path $WeRoot 'launcher.exe'
     if (Test-Path -LiteralPath $launcher) {
@@ -696,7 +700,7 @@ function Ensure-Engine {
 
     for ($i = 0; $i -lt 20; $i++) {
         Start-Sleep -Milliseconds 500
-        if (Get-Process wallpaper64 -ErrorAction SilentlyContinue) { return $true }
+        if (Get-EngineProcess) { return $true }
     }
     return $false
 }
@@ -716,11 +720,20 @@ function Use-Wallpaper {
     if ($ext -ne '.mp4' -and $fileName -ne 'project.json') {
         throw 'Use an MP4 or a scene project.json.'
     }
-    if (-not (Test-Path -LiteralPath $WeExe)) { throw "Wallpaper Engine executable not found: $WeExe" }
     if (-not (Ensure-Engine)) { throw 'Wallpaper Engine is not running and could not be started.' }
 
+    $engine = Get-EngineProcess
+    $engineExe = $WeExe
+    if ($engine -and $engine.Path) {
+        $engineExe = $engine.Path
+    }
+    elseif (-not (Test-Path -LiteralPath $engineExe)) {
+        $engineExe = Join-Path $WeRoot 'wallpaper32.exe'
+    }
+    if (-not (Test-Path -LiteralPath $engineExe)) { throw "Wallpaper Engine executable not found: $engineExe" }
+
     $psi = New-Object Diagnostics.ProcessStartInfo
-    $psi.FileName = $WeExe
+    $psi.FileName = $engineExe
     $psi.Arguments = '-control openWallpaper -file "' + $full + '"'
     $psi.WorkingDirectory = $WeRoot
     $psi.UseShellExecute = $false
