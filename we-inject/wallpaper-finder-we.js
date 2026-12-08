@@ -20,7 +20,10 @@
     loading: false,
     req: 0,
     saved: {},
+    installed: {},
+    libraryFiles: [],
     downloading: {},
+    drawer: null,
     sortLabel: '',
     sortDesc: true,
     placeholder: null,
@@ -112,12 +115,15 @@
       'body.wf-free-mode .browseWallpaperGridPlaylistParent,',
       'body.wf-free-mode .browseWallpaperPagination,',
       'body.wf-free-mode .browseFolderNavigation,',
+      'body.wf-free-mode .browseWallpaperFooter,',
       'body.wf-free-mode .browseWallpaperFilter,',
       'body.wf-free-mode .browseWallpaperSearchContainer .filterBtn',
       '{display:none!important}',
 
       /* the native grid host is flex-column; this is the wrapping grid */
       '#wf-free-grid{min-height:0}',
+      'body.wf-free-mode #wf-free-grid{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;align-content:flex-start;align-items:start}',
+      'body.wf-free-mode #wf-free-grid > .wf-card{min-width:0;max-width:none;margin:0}',
       '#wf-free-grid > .wf-card{aspect-ratio:16/9;cursor:pointer}',
       '#wf-free-grid > .wf-card.wf-noimg{background-color:#162a3a}',
       '#wf-free-grid > .wf-card .wf-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
@@ -126,6 +132,12 @@
       '#wf-free-grid > .wf-card.wf-busy .wallpaperInfo{display:initial}',
       '#wf-free-grid > .wf-card.wf-saved .caption{background:rgba(0,0,0,.5)}',
       '#wf-free-grid > .wf-card .wf-placeholder{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:28px;color:rgba(255,255,255,.25)}',
+      '#wf-free-grid > .wf-card .wf-quick{position:absolute;right:6px;top:6px;z-index:6;height:24px;padding:0 9px;border:1px solid rgba(110,160,185,.8);background:rgba(5,15,22,.86);color:#e8f7ff;font-size:10px;font-weight:650;letter-spacing:.03em;text-transform:uppercase;cursor:pointer;border-radius:2px}',
+      '#wf-free-grid > .wf-card .wf-quick:hover{background:#4f88a5;color:#fff}',
+      '#wf-free-grid > .wf-card .wf-quick:disabled{opacity:.65;cursor:wait}',
+      '.wf-quick-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483001;padding:10px 16px;background:rgba(10,25,35,.96);border:1px solid #6ea0b9;color:#e8f7ff;font-size:12.5px;border-radius:4px;box-shadow:0 12px 30px rgba(0,0,0,.5)}',
+      '.wf-quick-toast.error{border-color:#d46a6a;color:#ffd9d9}',
+      '.wf-quick-toast[hidden]{display:none}',
 
       /* native-toolbar sized status / error */
       '#wf-free-grid > .wf-status{flex:1 1 100%;min-height:240px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;color:rgba(255,255,255,.72);font-size:14px;line-height:1.5}',
@@ -140,6 +152,43 @@
       '#wf-reload-wrap .wf-reload-btn:hover{background:#6ea0b9;color:#fff}',
       '#wf-reload-wrap .wf-reload-btn.wf-disabled{opacity:.6;pointer-events:none}',
 
+      /* native-styled preview drawer */
+      '#wf-preview-overlay{position:fixed;top:0;right:0;bottom:0;left:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(1,2,3,.78)}',
+      '#wf-preview-overlay[hidden]{display:none!important}',
+      '#wf-preview-overlay [hidden]{display:none!important}',
+      '#wf-preview-overlay .wf-drawer{position:relative;display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr);width:min(980px,calc(100vw - 48px));max-height:calc(100vh - 48px);background:#101c26;border:1px solid #6ea0b9;box-shadow:0 26px 70px rgba(0,0,0,.65);color:#e8f1f6;overflow:hidden}',
+      '#wf-preview-overlay .wf-media{position:relative;min-height:260px;background-color:#010203;background-position:center;background-size:cover;background-repeat:no-repeat;overflow:hidden}',
+      '#wf-preview-overlay .wf-media::before{content:"";position:absolute;top:0;right:0;bottom:0;left:0;background:rgba(1,2,3,.62);z-index:1;pointer-events:none}',
+      '#wf-preview-overlay .wf-poster{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:contain;background:transparent;z-index:2}',
+      '#wf-preview-overlay .wf-fallback{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:42px;color:rgba(255,255,255,.18);z-index:2;display:none}',
+      '#wf-preview-overlay .wf-media.wf-noimg .wf-fallback{display:block}',
+      '#wf-preview-overlay .wf-badge{position:absolute;top:10px;left:10px;z-index:3;display:inline-flex;align-items:center;height:22px;padding:0 8px;background:rgba(1,2,3,.72);border:1px solid rgba(110,160,185,.75);color:#cfe6f1;font-size:11px;letter-spacing:.03em;text-transform:uppercase}',
+      '#wf-preview-overlay .wf-type{left:auto;right:10px}',
+      '#wf-preview-overlay .wf-details{display:flex;flex-direction:column;gap:10px;padding:22px;min-width:0;overflow:auto}',
+      '#wf-preview-overlay .wf-details h2{margin:0;padding-right:26px;font-size:20px;font-weight:600;line-height:1.25;color:#fff;overflow-wrap:anywhere}',
+      '#wf-preview-overlay .wf-meta{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12px;color:rgba(232,241,246,.62)}',
+      '#wf-preview-overlay .wf-field{display:flex;flex-direction:column;gap:6px;font-size:12px;color:rgba(232,241,246,.7)}',
+      '#wf-preview-overlay .wf-quality{display:flex;flex-wrap:wrap;gap:6px}',
+      '#wf-preview-overlay .wf-q{height:28px;padding:0 12px;border:1px solid #33566b;background:#0a141b;color:#cfe3ee;font-size:12px;border-radius:0;cursor:pointer}',
+      '#wf-preview-overlay .wf-q:hover{border-color:#6ea0b9;color:#fff}',
+      '#wf-preview-overlay .wf-q.is-on{background:#4f88a5;border-color:#6ea0b9;color:#fff}',
+      '#wf-preview-overlay .wf-q:focus-visible{outline:2px solid #8fc7df;outline-offset:2px}',
+      '#wf-preview-overlay .wf-line{min-height:18px;font-size:12px;line-height:1.5;color:rgba(232,241,246,.66)}',
+      '#wf-preview-overlay .wf-line.ok{color:#bfe3c8}',
+      '#wf-preview-overlay .wf-line.error{color:#f0b8b8}',
+      '#wf-preview-overlay .wf-actions{display:flex;gap:8px;margin-top:auto}',
+      '#wf-preview-overlay .wf-actions .btn{height:38px;border-radius:0;display:inline-flex;align-items:center;justify-content:center;gap:7px;font-size:13px;flex:1 1 0;min-width:0}',
+      '#wf-preview-overlay .wf-install{background:#4f88a5;border:1px solid #6ea0b9;color:#fff}',
+      '#wf-preview-overlay .wf-install:hover{background:#6ea0b9;color:#fff}',
+      '#wf-preview-overlay .wf-use{background:#223c4b;border:1px solid #4f88a5;color:#dceef7}',
+      '#wf-preview-overlay .wf-use:hover:not(:disabled){background:#2f566a;color:#fff}',
+      '#wf-preview-overlay .btn:disabled{opacity:.45;cursor:default}',
+      '#wf-preview-overlay .wf-source-link{align-self:flex-start;font-size:12px;color:#8fc3da;text-decoration:none}',
+      '#wf-preview-overlay .wf-source-link:hover{text-decoration:underline;color:#c8e8f6}',
+      '#wf-preview-overlay .wf-close{position:absolute;top:10px;right:10px;z-index:3;width:30px;height:30px;padding:0;display:flex;align-items:center;justify-content:center;background:rgba(1,2,3,.72);border:1px solid #6ea0b9;color:#fff;font-size:18px;line-height:1;border-radius:0}',
+      '#wf-preview-overlay .wf-close:hover{background:#4f88a5}',
+      'body.wf-drawer-open{overflow:hidden!important}',
+
       /* make Discover look like the selected native source tab */
       'body.wf-free-mode .browserSourceButton.sourceOverrideActive:not(.wf-discover-tab){background:#101c26!important;color:inherit!important;border-color:#6ea0b9!important;top:2px!important;padding:2px 4px 0!important;bottom:auto!important}',
       'body.wf-free-mode .browserSourceButton.wf-discover-tab{background:#6ea0b9!important;color:#fff!important;border-color:#6ea0b9!important;top:0!important;padding:2px 4px!important;bottom:1px!important}',
@@ -150,10 +199,8 @@
       'body.wf-free-mode .browseWallpaperBrowseContainerLeft,body.wf-free-mode .browseWallpaperBrowseContainerLeftTop,body.wf-free-mode .browseWallpaperGridParent,body.wf-free-mode .browseWallpaperGridAndNavigationView,body.wf-free-mode .browseWallpaperGridView,body.wf-free-mode #wf-free-grid{max-width:calc(100vw - 36px)!important;min-width:0!important}',
       'body.wf-free-mode .browseWallpaperBrowseContainerLeft{overflow:hidden!important}',
 
-      /* Discover does not need the monitor/display picker. Hide the controls
-         row and let the source tabs use the full width instead of letting the
-         native display panel widen the page to ~1010px. */
-      'body.wf-free-mode .browseWallpaperSourceContainer .controls{display:none!important}',
+      /* Keep the native Mobile / Displays / Settings row. Equal source tabs
+         come from flexing the sourceBox children, never from hiding menus. */
       'body.wf-free-mode .browseWallpaperSourceContainer .sourceBox{display:flex!important;width:100%!important;max-width:100%!important;flex:1 1 auto!important}',
       'body.wf-free-mode .browseWallpaperSourceContainer .sourceBox>.browserSourceGroupButton,body.wf-free-mode .browseWallpaperSourceContainer .sourceBox>.browserSourceButton{flex:1 1 0!important;width:auto!important;min-width:0!important}',
       'body.wf-free-mode .browseWallpaperSourceContainer .browserSourceGroupButton>.browserSourceButton{width:100%!important}',
@@ -169,6 +216,12 @@
       'body.wf-free-mode .browseWallpaperSearchContainerSort>droplist .dropdown-toggle{overflow:hidden;text-overflow:ellipsis}',
       'body.wf-free-mode .browseWallpaperBrowseContainerLeft,body.wf-free-mode .browseWallpaperBrowseContainerLeftTop,body.wf-free-mode .browseWallpaperGridParent,body.wf-free-mode .browseWallpaperGridAndNavigationView,body.wf-free-mode .browseWallpaperGridView{min-width:0!important;max-width:100%!important;overflow:hidden!important}',
       'body.wf-free-mode #wf-free-grid{max-width:100%!important;overflow-x:hidden!important}',
+      '}',
+      '@media (max-width:1000px){',
+      '#wf-preview-overlay{padding:12px}',
+      '#wf-preview-overlay .wf-drawer{display:flex;flex-direction:column;width:calc(100vw - 24px);max-height:calc(100vh - 24px);overflow:auto}',
+      '#wf-preview-overlay .wf-media{flex:none;height:46vh;max-height:320px;min-height:180px}',
+      '#wf-preview-overlay .wf-details{flex:none;padding:16px}',
       '}'
     ].join('');
     (document.head || document.documentElement).appendChild(styleEl);
@@ -281,10 +334,7 @@
   }
 
   function hasSaved() {
-    for (var key in state.saved) {
-      if (Object.prototype.hasOwnProperty.call(state.saved, key)) return true;
-    }
-    return false;
+    return Object.keys(state.saved).length > 0 || Object.keys(state.installed).length > 0;
   }
 
   function setStatus(text, kind, retry) {
@@ -352,13 +402,13 @@
 
   function makeCard(item) {
     var key = itemKey(item);
-    var saved = !!state.saved[key];
+    var saved = isInstalled(item);
     var card = make('div', 'browseWallpaperImage installed wf-card' + (saved ? ' wf-saved' : ''));
     card.setAttribute('role', 'button');
     card.setAttribute('tabindex', '0');
     card.setAttribute('data-source', item.source);
     card.setAttribute('aria-label', item.title + ' - free wallpaper from ' + (SOURCE_LABEL[item.source] || item.source));
-    card.title = item.title + '  |  ' + (SOURCE_LABEL[item.source] || item.source) + '  |  click to download';
+    card.title = item.title + '  |  ' + (SOURCE_LABEL[item.source] || item.source) + '  |  click to preview';
 
     if (item.thumb) {
       card.style.backgroundImage = 'url("' + thumbUrl(item.thumb).replace(/"/g, '%22') + '")';
@@ -390,16 +440,17 @@
     card.appendChild(info);
 
     card.appendChild(make('div', 'selectBorder'));
+    card.appendChild(quickButton(item, card));
 
     card.addEventListener('click', function (ev) {
       ev.preventDefault();
       ev.stopPropagation();
-      download(item, card, title);
+      openPreview(item, card);
     });
     card.addEventListener('keydown', function (ev) {
       if (ev.key === 'Enter' || ev.key === ' ') {
         ev.preventDefault();
-        download(item, card, title);
+        openPreview(item, card);
       }
     });
     card.addEventListener('contextmenu', function (ev) {
@@ -499,48 +550,465 @@
       });
   }
 
-  // ---------------------------------------------------------------- download
+  // ---------------------------------------------------------------- preview drawer
 
-  function download(item, card, titleEl) {
+  var drawerEl = null;
+  var ui = {};
+
+  function ensureDrawer() {
+    if (drawerEl && document.documentElement.contains(drawerEl)) return drawerEl;
+
+    drawerEl = make('div', 'wf-overlay');
+    drawerEl.id = 'wf-preview-overlay';
+    drawerEl.hidden = true;
+    drawerEl.setAttribute('role', 'dialog');
+    drawerEl.setAttribute('aria-modal', 'true');
+    drawerEl.setAttribute('aria-labelledby', 'wf-preview-title');
+
+    var panel = make('div', 'wf-drawer');
+
+    var media = make('div', 'wf-media');
+    var poster = make('img', 'wf-poster');
+    poster.alt = '';
+    var fallback = make('span', 'fas fa-image wf-fallback');
+    var sourceBadge = make('span', 'wf-badge wf-source');
+    var typeBadge = make('span', 'wf-badge wf-type');
+    media.appendChild(poster);
+    media.appendChild(fallback);
+    media.appendChild(sourceBadge);
+    media.appendChild(typeBadge);
+
+    var details = make('div', 'wf-details');
+    var close = make('button', 'wf-close', '\u00d7');
+    close.type = 'button';
+    close.setAttribute('aria-label', 'Close preview');
+    var title = make('h2');
+    title.id = 'wf-preview-title';
+    var meta = make('div', 'wf-meta');
+    var field = make('div', 'wf-field');
+    field.appendChild(make('span', '', 'Quality'));
+    var quality = make('div', 'wf-quality');
+    field.appendChild(quality);
+    var line = make('div', 'wf-line');
+    line.setAttribute('role', 'status');
+    var actions = make('div', 'wf-actions');
+    var installBtn = make('button', 'btn btn-primary wf-install', 'Install');
+    installBtn.type = 'button';
+    var useBtn = make('button', 'btn wf-use', 'Use wallpaper');
+    useBtn.type = 'button';
+    useBtn.disabled = true;
+    actions.appendChild(installBtn);
+    actions.appendChild(useBtn);
+    var sourceLink = make('a', 'wf-source-link', 'View source page');
+    sourceLink.target = '_blank';
+    sourceLink.rel = 'noopener';
+
+    details.appendChild(title);
+    details.appendChild(meta);
+    details.appendChild(field);
+    details.appendChild(line);
+    details.appendChild(actions);
+    details.appendChild(sourceLink);
+    panel.appendChild(media);
+    panel.appendChild(details);
+    panel.appendChild(close);
+    drawerEl.appendChild(panel);
+
+    drawerEl.addEventListener('click', function (ev) {
+      if (ev.target === drawerEl) closePreview();
+    });
+    close.addEventListener('click', closePreview);
+    installBtn.addEventListener('click', installCurrent);
+    useBtn.addEventListener('click', useCurrent);
+
+    (document.body || document.documentElement).appendChild(drawerEl);
+
+    ui = {
+      overlay: drawerEl,
+      drawer: panel,
+      media: media,
+      poster: poster,
+      sourceBadge: sourceBadge,
+      typeBadge: typeBadge,
+      title: title,
+      meta: meta,
+      field: field,
+      quality: quality,
+      line: line,
+      installBtn: installBtn,
+      useBtn: useBtn,
+      sourceLink: sourceLink,
+      closeBtn: close
+    };
+    return drawerEl;
+  }
+
+  function defaultQualities(source) {
+    if (source === 'desktophut') return [{ value: 'scene', label: 'Scene 4K' }];
+    return [{ value: '2160p', label: '4K' }, { value: '1080p', label: 'HD' }];
+  }
+
+  function fillQualities(list) {
+    var d = state.drawer;
+    if (!d || !ui.quality) return;
+    var options = list && list.length ? list : defaultQualities(d.item.source);
+    var has = false;
+    for (var i = 0; i < options.length; i++) {
+      if (String(options[i].value) === d.quality) has = true;
+    }
+    if (!has && options.length) d.quality = String(options[0].value);
+    ui.quality.innerHTML = '';
+    options.forEach(function (q) {
+      var value = String(q.value);
+      var btn = make('button', 'wf-q' + (value === d.quality ? ' is-on' : ''), String(q.label || q.value));
+      btn.type = 'button';
+      btn.setAttribute('aria-pressed', value === d.quality ? 'true' : 'false');
+      btn.addEventListener('click', function () {
+        d.quality = value;
+        var all = ui.quality.querySelectorAll('.wf-q');
+        for (var j = 0; j < all.length; j++) {
+          all[j].classList.toggle('is-on', all[j] === btn);
+          all[j].setAttribute('aria-pressed', all[j] === btn ? 'true' : 'false');
+        }
+        if (ui.line) { ui.line.textContent = ''; ui.line.className = 'wf-line'; }
+      });
+      ui.quality.appendChild(btn);
+    });
+    ui.field.hidden = !options.length;
+  }
+
+  function openPreview(item, card) {
+    ensureDrawer();
+    var existing = state.installed[item.page] || null;
+    var d = {
+      item: item,
+      card: card,
+      kind: item.source === 'desktophut' ? 'scene' : 'video',
+      preview: '',
+      quality: item.source === 'desktophut' ? 'scene' : '2160p',
+      installedPath: existing && existing.path ? existing.path : '',
+      installedType: existing && existing.type ? existing.type : '',
+      busy: false,
+      applied: false,
+      req: 0
+    };
+    state.drawer = d;
+
+    ui.title.textContent = item.title;
+    ui.meta.textContent = SOURCE_LABEL[item.source] || item.source;
+    ui.sourceBadge.textContent = SOURCE_LABEL[item.source] || item.source;
+    ui.typeBadge.textContent = d.kind === 'scene' ? 'Scene' : 'Video';
+    ui.line.textContent = '';
+    ui.line.className = 'wf-line';
+    ui.installBtn.disabled = false;
+    ui.installBtn.textContent = 'Install';
+    ui.useBtn.disabled = !d.installedPath;
+    ui.useBtn.textContent = 'Use wallpaper';
+    ui.poster.src = item.thumb ? thumbUrl(item.thumb) : '';
+    ui.poster.alt = item.title;
+    ui.media.style.backgroundImage = item.thumb ? 'url("' + thumbUrl(item.thumb).replace(/"/g, '%22') + '")' : '';
+    ui.media.classList.toggle('wf-noimg', !item.thumb);
+    ui.sourceLink.href = item.page || '#';
+    ui.sourceLink.hidden = !item.page;
+    fillQualities(defaultQualities(item.source));
+
+    drawerEl.hidden = false;
+    document.body.classList.add('wf-drawer-open');
+    setTimeout(function () {
+      try { ui.closeBtn.focus(); } catch (e) { }
+    }, 0);
+    loadPreview(d);
+  }
+
+  function loadPreview(d) {
+    var request = ++d.req;
+    api('/api/preview?source=' + encodeURIComponent(d.item.source) + '&page=' + encodeURIComponent(d.item.page))
+      .then(function (data) {
+        if (state.drawer !== d || request !== d.req) return;
+        d.kind = data.kind || d.kind;
+        ui.typeBadge.textContent = d.kind === 'scene' ? 'Scene' : 'Video';
+        if (data.poster && !d.item.thumb) {
+          ui.poster.src = data.poster;
+          ui.media.classList.remove('wf-noimg');
+        }
+        fillQualities(data.qualities);
+        if (data.preview) {
+          d.preview = data.preview;
+          // Wallpaper Engine's CEF renderer crashes on <video> playback
+          // (STATUS_ILLEGAL_INSTRUCTION), so keep the poster preview and
+          // send people to the source page for the animation.
+        }
+        if (data.warning) {
+          ui.line.textContent = 'Preview metadata is incomplete, but installing still works.';
+        }
+      })
+      .catch(function (err) {
+        if (state.drawer !== d || request !== d.req) return;
+        fillQualities(defaultQualities(d.item.source));
+        ui.line.textContent = 'Preview unavailable - you can still install it.';
+        log('preview failed', err.message);
+      });
+  }
+
+  function markCardSaved(card) {
+    if (!card || !document.documentElement.contains(card)) return;
+    card.classList.add('wf-saved');
+    var icons = q('.icons', card);
+    if (icons) {
+      icons.classList.add('showGalleryTooltipInstalled');
+      ensureSaveIcon(icons);
+    }
+  }
+
+  function quickButton(item, card) {
+    var entry = state.installed[item.page];
+    var btn = make('button', 'wf-quick', entry && entry.path ? 'Use' : 'Install');
+    btn.type = 'button';
+    btn.title = entry && entry.path ? 'Apply this wallpaper' : 'Install to projects\\myprojects';
+    btn.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (btn.disabled) return;
+      var saved = state.installed[item.page];
+      if (saved && saved.path) quickUse(item, btn);
+      else quickInstall(item, btn);
+    });
+    return btn;
+  }
+
+  function quickInstall(item, btn) {
     var key = itemKey(item);
     if (state.downloading[key]) return;
-
     state.downloading[key] = true;
-    card.classList.add('wf-busy');
-    titleEl.textContent = 'Downloading...';
-
+    btn.disabled = true;
+    btn.textContent = 'Installing';
     api('/api/download', {
       method: 'POST',
       body: JSON.stringify({
         source: item.source,
         page: item.page,
         title: item.title,
-        quality: '2160p'
+        quality: item.source === 'desktophut' ? 'scene' : '2160p'
       })
-    }).then(function (data) {
+    }).then(function (res) {
       delete state.downloading[key];
       state.saved[key] = true;
-      card.classList.remove('wf-busy');
-      card.classList.add('wf-saved');
-      var icons = q('.icons', card);
-      if (icons) {
-        icons.classList.add('showGalleryTooltipInstalled');
-        ensureSaveIcon(icons);
-      }
-      titleEl.textContent = data && data.existing ? 'Already in myprojects' : 'Saved to myprojects';
-      setTimeout(function () {
-        if (document.documentElement.contains(titleEl)) titleEl.textContent = item.title;
-      }, 3500);
+      state.installed[item.page] = {
+        page: item.page,
+        source: item.source,
+        title: item.title,
+        path: res.path,
+        folder: res.folder,
+        type: res.type
+      };
+      markCardSaved(btn.closest('.wf-card'));
+      btn.disabled = false;
+      btn.textContent = 'Use';
+      btn.title = 'Apply this wallpaper';
       showReloadButton(true);
-      log('saved', data && data.name, data && data.mb);
+      quickToast(item.title + (res.existing ? ' is already installed.' : ' installed.'));
+      log('quick installed', res.name, res.mb, res.type);
     }).catch(function (err) {
       delete state.downloading[key];
-      card.classList.remove('wf-busy');
-      titleEl.textContent = 'Download failed';
+      btn.disabled = false;
+      btn.textContent = 'Retry';
+      btn.title = err.message;
+      quickToast(err.message, true);
+      log('quick install failed', item.title, err.message);
+    });
+  }
+
+  function quickUse(item, btn) {
+    var entry = state.installed[item.page];
+    if (!entry || !entry.path) {
+      btn.textContent = 'Install';
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = 'Applying';
+    api('/api/use', {
+      method: 'POST',
+      body: JSON.stringify({ path: entry.path })
+    }).then(function () {
+      btn.disabled = false;
+      btn.textContent = 'Applied';
+      quickToast(item.title + ' is now your desktop wallpaper.');
       setTimeout(function () {
-        if (document.documentElement.contains(titleEl)) titleEl.textContent = item.title;
-      }, 5000);
-      log('download failed', item.title, err.message);
+        if (btn.textContent === 'Applied') btn.textContent = 'Use';
+      }, 2500);
+    }).catch(function (err) {
+      btn.disabled = false;
+      btn.textContent = 'Use';
+      quickToast(err.message, true);
+      log('quick use failed', item.title, err.message);
+    });
+  }
+
+  function quickToast(message, error) {
+    var el = q('#wf-quick-toast');
+    if (!el) {
+      el = make('div', 'wf-quick-toast');
+      el.id = 'wf-quick-toast';
+      document.body.appendChild(el);
+    }
+    el.textContent = message;
+    el.className = 'wf-quick-toast' + (error ? ' error' : '');
+    el.hidden = false;
+    clearTimeout(quickToast.timer);
+    quickToast.timer = setTimeout(function () { el.hidden = true; }, 4000);
+  }
+
+  function installCurrent() {
+    var d = state.drawer;
+    if (!d || d.busy) return;
+
+    d.busy = true;
+    var key = itemKey(d.item);
+    state.downloading[key] = true;
+    ui.installBtn.disabled = true;
+    ui.useBtn.disabled = true;
+    ui.installBtn.textContent = 'Installing...';
+    ui.line.className = 'wf-line';
+    ui.line.textContent = 'Downloading into projects\\myprojects...';
+
+    api('/api/download', {
+      method: 'POST',
+      body: JSON.stringify({
+        source: d.item.source,
+        page: d.item.page,
+        title: d.item.title,
+        quality: d.quality
+      })
+    }).then(function (res) {
+      delete state.downloading[key];
+      state.saved[key] = true;
+      d.busy = false;
+      d.installedPath = res.path || '';
+      d.installedType = res.type || d.kind;
+      state.installed[d.item.page] = {
+        page: d.item.page,
+        source: d.item.source,
+        title: d.item.title,
+        path: res.path,
+        folder: res.folder,
+        type: d.installedType
+      };
+      markCardSaved(d.card);
+      ui.installBtn.disabled = false;
+      ui.installBtn.textContent = 'Reinstall';
+      ui.useBtn.disabled = !d.installedPath;
+      ui.line.className = 'wf-line ok';
+      ui.line.textContent = (res.existing ? 'Already installed' : 'Installed') +
+        ' - ' + (res.type === 'scene' ? 'scene' : 'video') +
+        ' - ' + (res.mb != null ? res.mb + ' MB' : res.name || '');
+      showReloadButton(true);
+      log('installed', res.name, res.mb, res.type);
+    }).catch(function (err) {
+      delete state.downloading[key];
+      d.busy = false;
+      ui.installBtn.disabled = false;
+      ui.installBtn.textContent = d.installedPath ? 'Reinstall' : 'Install';
+      ui.useBtn.disabled = !d.installedPath;
+      ui.line.className = 'wf-line error';
+      ui.line.textContent = err.message;
+      log('install failed', d.item.title, err.message);
+    });
+  }
+
+  function useCurrent() {
+    var d = state.drawer;
+    if (!d || d.busy || !d.installedPath) return;
+
+    d.busy = true;
+    ui.installBtn.disabled = true;
+    ui.useBtn.disabled = true;
+    ui.useBtn.textContent = 'Applying...';
+    ui.line.className = 'wf-line';
+    ui.line.textContent = 'Asking Wallpaper Engine to apply it...';
+
+    api('/api/use', {
+      method: 'POST',
+      body: JSON.stringify({ path: d.installedPath })
+    }).then(function () {
+      d.busy = false;
+      d.applied = true;
+      ui.installBtn.disabled = false;
+      ui.useBtn.disabled = false;
+      ui.useBtn.textContent = 'Applied';
+      ui.line.className = 'wf-line ok';
+      ui.line.textContent = 'Applied to your desktop.';
+    }).catch(function (err) {
+      d.busy = false;
+      ui.installBtn.disabled = false;
+      ui.useBtn.disabled = false;
+      ui.useBtn.textContent = 'Use wallpaper';
+      ui.line.className = 'wf-line error';
+      ui.line.textContent = err.message;
+      log('use failed', err.message);
+    });
+  }
+
+  function closePreview() {
+    var d = state.drawer;
+    state.drawer = null;
+    if (drawerEl) drawerEl.hidden = true;
+    document.body.classList.remove('wf-drawer-open');
+    if (ui.poster) ui.poster.removeAttribute('src');
+    if (ui.media) ui.media.style.backgroundImage = '';
+    if (d && d.card && document.documentElement.contains(d.card)) {
+      try { d.card.focus(); } catch (e) { }
+    }
+  }
+
+  function trapFocus(event) {
+    if (!drawerEl) return;
+    var focusables = qa('button, select, a[href], [tabindex]:not([tabindex="-1"])', drawerEl)
+      .filter(function (el) { return !el.disabled && el.offsetParent !== null; });
+    if (!focusables.length) return;
+    var first = focusables[0];
+    var last = focusables[focusables.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    }
+    else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  // ---------------------------------------------------------------- library
+
+  function normalizeTitle(value) {
+    return String(value || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  }
+
+  function isInstalled(item) {
+    if (!item) return false;
+    if (state.installed[item.page]) return true;
+    if (state.saved[itemKey(item)]) return true;
+    var title = normalizeTitle(item.title);
+    for (var i = 0; i < state.libraryFiles.length; i++) {
+      var file = state.libraryFiles[i];
+      if (file === title || file === title + '.mp4') return true;
+    }
+    return false;
+  }
+
+  function hydrateLibrary() {
+    api('/api/library?t=' + Date.now()).then(function (data) {
+      var map = {};
+      (data.entries || []).forEach(function (entry) {
+        if (entry && entry.page) map[entry.page] = entry;
+      });
+      state.installed = map;
+      state.libraryFiles = (data.files || []).map(normalizeTitle);
+      if (state.active) {
+        render();
+        showReloadButton(hasSaved());
+      }
+    }).catch(function (err) {
+      log('library failed', err.message);
     });
   }
 
@@ -563,37 +1031,19 @@
     state.ignoreInput = false;
   }
 
-  function fitFreeLayout() {
-    if (!state.active) return;
-    var client = q('.clientArea');
-    var width = client ? Math.round(client.getBoundingClientRect().width) : 0;
-    if (!width) width = Math.max(320, window.innerWidth - 36);
-
-    ['.browseWallpaperSourceContainer', '.browseWallpaperSearchContainer'].forEach(function (sel) {
-      var el = q(sel);
-      if (!el) return;
-      el.style.width = width + 'px';
-      el.style.maxWidth = width + 'px';
-      el.style.minWidth = '0';
-      el.style.flexShrink = '1';
-    });
-
-    var controls = q('.browseWallpaperSourceContainer .controls');
-    if (controls) {
-      controls.style.width = '100%';
-      controls.style.maxWidth = '100%';
-      controls.style.minWidth = '0';
+  function resetNativeLayout() {
+    var els = qa('.browseWallpaperSourceContainer, .browseWallpaperSearchContainer, ' +
+      '.browseWallpaperSourceContainer .controls, ' +
+      '.browseWallpaperSourceContainer .browserSourceButton');
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      el.style.removeProperty('width');
+      el.style.removeProperty('max-width');
+      el.style.removeProperty('min-width');
+      el.style.removeProperty('flex');
+      el.style.removeProperty('flex-shrink');
+      if (!el.getAttribute('style')) el.removeAttribute('style');
     }
-
-    var buttons = document.querySelectorAll('.browseWallpaperSourceContainer .browserSourceButton');
-    for (var i = 0; i < buttons.length; i++) {
-      buttons[i].style.width = '33.333%';
-      buttons[i].style.minWidth = '0';
-      buttons[i].style.flex = '1 1 0';
-    }
-
-    var gridEl = q('#wf-free-grid');
-    if (gridEl) gridEl.style.maxWidth = width + 'px';
   }
 
   function enterFreeMode(tab) {
@@ -628,6 +1078,7 @@
     enterTries = 0;
     ensureStyle();
     state.active = true;
+    state.enteredAt = Date.now();
     state.query = '';
     document.body.classList.add('wf-free-mode');
     markDiscoverTab(tab);
@@ -655,11 +1106,12 @@
       loadTrending(false);
     }
 
-    fitFreeLayout();
-    [0, 120, 400].forEach(function (delay) {
-      setTimeout(function () { if (state.active) fitFreeLayout(); }, delay);
-    });
+    hydrateLibrary();
     log('free discover opened');
+  }
+
+  function recentlyEntered() {
+    return state.active && state.enteredAt && (Date.now() - state.enteredAt) < 2500;
   }
 
   function exitFreeMode() {
@@ -678,6 +1130,9 @@
     }
     state.query = '';
     clearTimeout(searchTimer);
+    resetNativeLayout();
+    closePreview();
+    state.enteredAt = 0;
     log('free discover closed');
   }
 
@@ -697,13 +1152,32 @@
         enterFreeMode(tab);
         return;
       }
-      if (state.active) exitFreeMode();
+      if (state.active) {
+        if (state.drawer) {
+          // Keep the free feed and preview open while the user is previewing.
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+          return;
+        }
+        if (!event.isTrusted) {
+          // The native UI programmatically clicks Installed while the browse
+          // page initializes. Do not let that switch sources or leave free mode.
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+          log('ignored programmatic source click');
+          return;
+        }
+        exitFreeMode();
+      }
       return;
     }
 
-    if (state.active && target.closest('.browseWallpaperSourceContainer')) {
-      // Installed, Workshop, or the monitor/source dropdown: return to native.
-      exitFreeMode();
+    if (state.active && !state.drawer && !recentlyEntered() && target.closest('.browseWallpaperSourceContainer')) {
+      // Only source-switching controls leave the free feed. The monitor row,
+      // display picker, and empty header space must keep it open.
+      if (target.closest('.browserSourceGroupButton') || target.closest('droplist')) exitFreeMode();
     }
 
     if (state.active && (target.closest('.browseWallpaperSearchContainerSort') || target.closest('.dropdown-menu'))) {
@@ -718,11 +1192,6 @@
       }, 80);
     }
 
-    if (state.active) {
-      // The display-picker bar can change the available page width without
-      // resizing the window; re-fit after any click that closes it.
-      setTimeout(function () { if (state.active) fitFreeLayout(); }, 120);
-    }
   }
 
   function onDocumentInput(event) {
@@ -735,6 +1204,19 @@
   }
 
   function onDocumentKeyDown(event) {
+    if (state.drawer) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+        closePreview();
+        return;
+      }
+      if (event.key === 'Tab') {
+        trapFocus(event);
+        return;
+      }
+    }
+
     if (!state.active) return;
 
     if (event.key === 'Escape') {
@@ -759,34 +1241,32 @@
   }
 
   function onHashChange() {
-    if (state.active && location.hash.indexOf('browsewallpapers') === -1) exitFreeMode();
+    if (state.active && !state.drawer && !recentlyEntered() && location.hash.indexOf('browsewallpapers') === -1) exitFreeMode();
   }
 
   // ---------------------------------------------------------------- start
 
   function init() {
     ensureStyle();
+    resetNativeLayout();
+    if (window.__wfLayoutObserver) {
+      try { window.__wfLayoutObserver.disconnect(); } catch (e) { }
+      window.__wfLayoutObserver = null;
+    }
     document.addEventListener('click', onDocumentClick, true);
     document.addEventListener('input', onDocumentInput, true);
     document.addEventListener('keydown', onDocumentKeyDown, true);
     window.addEventListener('hashchange', onHashChange);
-    window.addEventListener('resize', function () { if (state.active) fitFreeLayout(); });
-
-    if (window.ResizeObserver) {
-      var client = q('.clientArea');
-      if (client) {
-        var layoutObserver = new ResizeObserver(function () {
-          if (state.active) fitFreeLayout();
-        });
-        layoutObserver.observe(client);
-        window.__wfLayoutObserver = layoutObserver;
-      }
-    }
 
     window.__wf = {
       enter: enterFreeMode,
       exit: exitFreeMode,
       search: runSearch,
+      preview: openPreview,
+      closePreview: closePreview,
+      install: installCurrent,
+      use: useCurrent,
+      hydrate: hydrateLibrary,
       state: state,
       render: render
     };

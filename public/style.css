@@ -600,6 +600,8 @@ main {
 
 .saved-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 
+.saved-actions [hidden] { display: none !important; }
+
 /* ---------------------------------------------------------------- toast */
 .toast {
   position: fixed;

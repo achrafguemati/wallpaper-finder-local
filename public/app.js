@@ -21,6 +21,7 @@
     savedMeta: $('#savedMeta'),
     reveal: $('#reveal'),
     reload: $('#reload'),
+    use: $('#useWallpaper'),
     toast: $('#toast'),
     openFolder: $('#openFolder'),
     topics: $('#topics'),
@@ -31,6 +32,7 @@
     results: [],
     busy: false,
     lastPath: '',
+    lastType: '',
     topic: 'trending',
     mode: 'discover',
   };
@@ -90,7 +92,7 @@
     try {
       const s = await api('/api/status');
       els.engineDot.classList.toggle('on', !!s.engineRunning);
-      els.statText.textContent = `${s.videos} videos · ${s.engineRunning ? 'engine running' : 'engine closed'}`;
+      els.statText.textContent = `${s.videos} videos · ${s.scenes || 0} scenes · ${s.engineRunning ? 'engine running' : 'engine closed'}`;
       els.statText.title = s.myprojects;
     } catch {
       els.statText.textContent = 'server offline';
@@ -267,17 +269,21 @@
       button.textContent = data.existing ? 'Already saved ✓' : 'Saved ✓';
       const savedCard = button.closest('.card');
       savedCard.classList.add('saved');
-      const state = savedCard.querySelector('.state');
-      if (state) state.textContent = `${data.mb} MB`;
+      const stateEl = savedCard.querySelector('.state');
+      if (stateEl) stateEl.textContent = `${data.mb} MB · ${data.type === 'scene' ? 'scene' : 'video'}`;
 
       state.lastPath = data.path;
+      state.lastType = data.type || 'video';
       els.savedName.textContent = data.name;
-      els.savedMeta.textContent = `${data.mb} MB · ${data.existing ? 'already in myprojects' : 'added to projects\\myprojects'}`;
+      els.savedMeta.textContent = `${data.mb} MB · ${data.type === 'scene' ? 'scene project' : 'video'} · ${data.existing ? 'already in myprojects' : 'added to projects\\myprojects'}`;
       els.savedbar.hidden = false;
+      els.use.hidden = false;
+      els.use.disabled = false;
+      els.use.textContent = 'Use wallpaper';
 
       toast(data.existing
-        ? `${data.name} is already in your library.`
-        : `${data.name} saved — reload Wallpaper Engine to see it.`);
+        ? `${data.name} is already in your library — click Use wallpaper to apply it.`
+        : `${data.name} installed — click Use wallpaper to apply it.`);
       refreshStatus();
     } catch (err) {
       button.disabled = false;
@@ -319,6 +325,21 @@
     try {
       await api('/api/reveal', { path: state.lastPath });
     } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  els.use.addEventListener('click', async () => {
+    if (!state.lastPath || els.use.disabled) return;
+    els.use.disabled = true;
+    els.use.textContent = 'Applying…';
+    try {
+      await api('/api/use', { path: state.lastPath });
+      els.use.textContent = 'Applied ✓';
+      toast(`${els.savedName.textContent} is now your desktop wallpaper.`);
+    } catch (err) {
+      els.use.disabled = false;
+      els.use.textContent = 'Use wallpaper';
       toast(err.message, true);
     }
   });

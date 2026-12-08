@@ -59,6 +59,10 @@ function Send-Bytes {
     $Context.Response.Headers.Add('Access-Control-Allow-Origin', '*')
     $Context.Response.Headers.Add('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
     $Context.Response.Headers.Add('Access-Control-Allow-Headers', 'Content-Type')
+    # The injected finder lives in CEF, which otherwise caches JSON GETs and
+    # serves stale library/discover data after installs.
+    $Context.Response.Headers.Add('Cache-Control', 'no-store, no-cache, must-revalidate')
+    $Context.Response.Headers.Add('Pragma', 'no-cache')
     $Context.Response.ContentLength64 = $Bytes.Length
     $Context.Response.OutputStream.Write($Bytes, 0, $Bytes.Length)
     $Context.Response.Close()
@@ -213,7 +217,7 @@ function Get-Preview {
                 @([pscustomobject]@{ value = 'scene'; label = 'Scene 4K' })
             }
             else {
-                @([pscustomobject]@{ value = 'source'; label = 'Source' })
+                @([pscustomobject]@{ value = 'source'; label = 'Original' })
             }
             $poster = [regex]::Match($page, 'https?://(?:www\.)?desktophut\.com/(?:thumbnails|previews)/[^"''\s<>]+\.(?:jpg|jpeg|png|webp)').Value
             return [pscustomobject]@{
