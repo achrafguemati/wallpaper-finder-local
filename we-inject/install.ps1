@@ -11,6 +11,7 @@ $targetJs   = Join-Path $uiDir 'scripts\wallpaper-finder-we.js'
 $backupDir  = Join-Path $here 'backup'
 $backupHtml = Join-Path $backupDir 'index.html'
 $sourceJs   = Join-Path $here 'wallpaper-finder-we.js'
+$version    = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
 
 if (-not (Test-Path $indexFile)) {
     throw "Wallpaper Engine UI not found at $indexFile"
@@ -42,19 +43,27 @@ $html = [IO.File]::ReadAllText($indexFile)
 $marker = 'wallpaper-finder-we.js'
 
 if ($html.Contains($marker)) {
+    if ($html -match 'wallpaper-finder-we\.js\?v=') {
+        $html = [regex]::Replace($html, 'wallpaper-finder-we\.js\?v=\d+', "wallpaper-finder-we.js?v=$version")
+    }
+    else {
+        $html = $html.Replace('wallpaper-finder-we.js', "wallpaper-finder-we.js?v=$version")
+    }
+    [IO.File]::WriteAllText($indexFile, $html, (New-Object Text.UTF8Encoding($false)))
     Copy-Item $sourceJs $targetJs -Force
-    Write-Host 'Already installed; refreshed wallpaper-finder-we.js.'
+    Write-Host "Already installed; refreshed wallpaper-finder-we.js (v=$version)."
 }
 else {
     $needle = '<script src="scripts/scripts.js"></script>'
     if (-not $html.Contains($needle)) {
         throw 'Could not find the scripts.js tag. This Wallpaper Engine UI version may have changed.'
     }
-    $tag = '<script src="scripts/wallpaper-finder-we.js?v=1"></script>'
+    $tag = '<script src="scripts/wallpaper-finder-we.js?v=' + $version + '"></script>'
     $html = $html.Replace($needle, $needle + $tag)
     [IO.File]::WriteAllText($indexFile, $html, (New-Object Text.UTF8Encoding($false)))
     Copy-Item $sourceJs $targetJs -Force
-    Write-Host 'Installed the Discover overlay.'
+    Write-Host "Installed the free Discover feed (v=$version)."
 }
 
 Write-Host 'Restart Wallpaper Engine (or use Reload in the finder) to load it.'
+

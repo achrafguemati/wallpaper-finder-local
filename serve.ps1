@@ -53,6 +53,11 @@ function Send-Bytes {
     param($Context, [byte[]]$Bytes, [string]$ContentType, [int]$Status = 200)
     $Context.Response.StatusCode = $Status
     $Context.Response.ContentType = $ContentType
+    # Wallpaper Engine's UI runs from file://, so its injected finder script
+    # needs CORS to call these APIs.
+    $Context.Response.Headers.Add('Access-Control-Allow-Origin', '*')
+    $Context.Response.Headers.Add('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+    $Context.Response.Headers.Add('Access-Control-Allow-Headers', 'Content-Type')
     $Context.Response.ContentLength64 = $Bytes.Length
     $Context.Response.OutputStream.Write($Bytes, 0, $Bytes.Length)
     $Context.Response.Close()
@@ -366,11 +371,21 @@ function Restart-Engine {
     Get-Process wallpaperui, wallpaper64, wallpaper32 -ErrorAction SilentlyContinue |
         Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 1500
-    if (Test-Path -LiteralPath $WeExe) {
+
+    # Use Wallpaper Engine's own launcher. Starting wallpaper64.exe directly
+    # leaves the UI unable to load its local files, while launcher.exe sets up
+    # the normal UI/engine pair (including the browse page).
+    $launcher = Join-Path $WeRoot 'launcher.exe'
+    if (Test-Path -LiteralPath $launcher) {
+        Start-Process -FilePath $launcher -WorkingDirectory $WeRoot
+    }
+    elseif (Test-Path -LiteralPath $WeExe) {
         Start-Process -FilePath $WeExe -WorkingDirectory $WeRoot
     }
-    Start-Sleep -Seconds 2
-    [pscustomobject]@{ ok = $true; launched = [bool](Get-Process wallpaper64 -ErrorAction SilentlyContinue) }
+
+    Start-Sleep -Seconds 4
+    $running = [bool](Get-Process wallpaper64, wallpaperui -ErrorAction SilentlyContinue)
+    [pscustomobject]@{ ok = $true; launched = $running }
 }
 
 function Show-InExplorer {
@@ -430,7 +445,10 @@ try {
         $quit = $false
 
         try {
-            if ($req.HttpMethod -eq 'GET' -and ($path -eq '/' -or $path -eq '/index.html')) {
+            if ($req.HttpMethod -eq 'OPTIONS') {
+                Send-Bytes $ctx ([byte[]]@()) 'text/plain' 204
+            }
+            elseif ($req.HttpMethod -eq 'GET' -and ($path -eq '/' -or $path -eq '/index.html')) {
                 Send-File $ctx (Join-Path $PublicDir 'index.html') 'text/html; charset=utf-8'
             }
             elseif ($req.HttpMethod -eq 'GET' -and $path -match '^/(app\.js|style\.css)$') {

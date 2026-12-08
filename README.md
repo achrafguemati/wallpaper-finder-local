@@ -24,6 +24,26 @@ Leave the PowerShell window open while you use it. Close it to stop the tool.
 
 Discover feeds are cached for 10 minutes; `refresh` bypasses the cache.
 
+## Wallpaper Engine Discover
+
+The same free feed can appear inside Wallpaper Engine's own **Discover** tab, using WE's native
+tabs, search box, sort control and wallpaper cards. No Steam account is needed.
+
+1. Leave `serve.ps1` running.
+2. Run **`we-inject\install.cmd`**.
+3. Restart Wallpaper Engine, then click **Discover**.
+4. Type in the native search box; click a card to download it. After the first download, a
+   **Reload** button appears next to the search box.
+
+To remove it, run **`we-inject\uninstall.cmd`** and restart Wallpaper Engine. The installer backs
+up `ui\dist\index.html` and only adds `scripts\wallpaper-finder-we.js`; Wallpaper Engine updates
+overwrite `ui\dist`, so re-run the installer after an update. The native Discover layout is
+intended for windows **1280px wide or larger**; narrower windows can clip the source tabs or sort
+control.
+
+The installer does not touch `sc.flag`, Wallpaper Engine settings, playlists, or the separate
+crash-fix project.
+
 ## Sources
 
 | Source | What it is | Notes |
@@ -45,6 +65,10 @@ wallpaper-finder\
     index.html       UI shell
     style.css        styling
     app.js           UI behaviour
+  we-inject\
+    install.cmd      install the native Discover feed
+    uninstall.cmd    restore the original Wallpaper Engine UI
+    wallpaper-finder-we.js  injected native Discover integration
 ```
 
 ## API (for tinkering)
@@ -57,7 +81,7 @@ wallpaper-finder\
 | `POST /api/search` | `{q, source}` | `{results, errors}` |
 | `POST /api/download` | `{source, page, title, quality}` | `{ok, path, name, mb, existing}` |
 | `POST /api/reveal` | `{path}` | opens Explorer |
-| `POST /api/reload` | — | restarts `wallpaper64.exe` so it re-scans `myprojects` |
+| `POST /api/reload` | — | restarts Wallpaper Engine via `launcher.exe` so it re-scans `myprojects` |
 | `POST /api/quit` | — | stops the server |
 
 ## Notes
