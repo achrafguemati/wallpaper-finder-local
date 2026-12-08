@@ -153,6 +153,7 @@ function Save-LibraryEntry {
         path        = [string]$Entry.path
         folder      = [string]$Entry.folder
         type        = [string]$Entry.type
+        thumb       = [string]$Entry.thumb
         installedAt = (Get-Date).ToUniversalTime().ToString('o')
     }
 
@@ -219,7 +220,7 @@ function Get-Preview {
             else {
                 @([pscustomobject]@{ value = 'source'; label = 'Original' })
             }
-            $poster = [regex]::Match($page, 'https?://(?:www\.)?desktophut\.com/(?:thumbnails|previews)/[^"''\s<>]+\.(?:jpg|jpeg|png|webp)').Value
+            $poster = [regex]::Match($page, 'https?://(?:www\.)?desktophut\.com/(?:thumbnails|previews|images)/[^"''\s<>]+\.(?:jpg|jpeg|png|webp)').Value
             return [pscustomobject]@{
                 ok        = $true
                 source    = $Source
@@ -641,7 +642,8 @@ function Save-Wallpaper {
         [string]$Source,
         [string]$PageUrl,
         [string]$Title,
-        [string]$Quality
+        [string]$Quality,
+        [string]$Thumb
     )
 
     $fallback = [regex]::Match($PageUrl, '/([^/]+)/?$').Groups[1].Value
@@ -664,6 +666,7 @@ function Save-Wallpaper {
         $zip = [regex]::Match($page, 'https?://(?:www\.|media\.)?desktophut\.com/files/[^"''\s<>]+\.zip').Value
         if ($zip) {
             $scene = Install-DesktophutScene -ZipUrl $zip -Title $Title -PageUrl $PageUrl -Fallback $fallback
+            $scene | Add-Member -NotePropertyName thumb -NotePropertyValue $Thumb -Force
             Save-LibraryEntry $scene
             return $scene
         }
@@ -690,6 +693,7 @@ function Save-Wallpaper {
                 existing = $true
                 source   = $Source
                 page     = $PageUrl
+                thumb    = $Thumb
             }
             Save-LibraryEntry $result
             return $result
@@ -717,6 +721,7 @@ function Save-Wallpaper {
         existing = $false
         source   = $Source
         page     = $PageUrl
+        thumb    = $Thumb
     }
     Save-LibraryEntry $result
     $result
@@ -974,7 +979,7 @@ try {
             }
             elseif ($req.HttpMethod -eq 'POST' -and $path -eq '/api/download') {
                 $body = Read-Json $ctx
-                $saved = Save-Wallpaper -Source $body.source -PageUrl $body.page -Title $body.title -Quality $body.quality
+                $saved = Save-Wallpaper -Source $body.source -PageUrl $body.page -Title $body.title -Quality $body.quality -Thumb $body.thumb
                 Send-Json $ctx ([pscustomobject]@{
                     ok       = $true
                     path     = $saved.path
@@ -991,6 +996,7 @@ try {
                         path   = $saved.path
                         folder = $saved.folder
                         type   = $saved.type
+                        thumb  = [string]$body.thumb
                     }
                 })
             }

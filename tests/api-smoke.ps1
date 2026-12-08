@@ -79,11 +79,14 @@ if ($Pagination) {
 
 if ($DownloadScene) {
     try {
+        $scenePage = 'https://www.desktophut.com/samurai-under-red-moon-live-wallpaper-sji3'
+        $preview = Invoke-RestMethod -Uri ("$base/api/preview?source=desktophut&page=" + [Uri]::EscapeDataString($scenePage)) -Method Get -TimeoutSec 60
         $body = @{
-            source = 'desktophut'
-            page   = 'https://www.desktophut.com/samurai-under-red-moon-live-wallpaper-sji3'
-            title  = 'Smoke Scene'
+            source  = 'desktophut'
+            page    = $scenePage
+            title   = 'Smoke Scene'
             quality = 'scene'
+            thumb   = $preview.poster
         }
         $saved = Post-Json '/api/download' $body
         if (-not $saved.ok) { $failures.Add('scene download: ok is false') }
@@ -92,6 +95,12 @@ if ($DownloadScene) {
         elseif (-not (Test-Path -LiteralPath (Join-Path $saved.folder 'scene.pkg'))) { $failures.Add('scene download: scene.pkg missing') }
         elseif (-not (Test-Path -LiteralPath (Join-Path $saved.folder 'preview.jpg'))) { $failures.Add('scene download: preview.jpg missing') }
         else { Write-Host 'PASS scene download' -ForegroundColor Green }
+
+        $lib = Invoke-RestMethod -Uri "$base/api/library" -Method Get -TimeoutSec 60
+        $entry = $lib.entries | Where-Object { $_.page -eq $scenePage } | Select-Object -First 1
+        if (-not $entry) { $failures.Add('scene download: downloaded entry missing from library') }
+        elseif (-not $entry.thumb) { $failures.Add('scene download: library entry has no thumb') }
+        else { Write-Host 'PASS library thumb' -ForegroundColor Green }
 
         $used = Post-Json '/api/use' @{ path = (Join-Path $saved.folder 'project.json') }
         if (-not $used.ok -or -not $used.applied) { $failures.Add('use: not applied') }

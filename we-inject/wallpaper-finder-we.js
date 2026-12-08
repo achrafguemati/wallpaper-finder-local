@@ -788,6 +788,7 @@
         source: item.source,
         page: item.page,
         title: item.title,
+        thumb: item.thumb,
         quality: item.source === 'desktophut' ? 'scene' : '2160p'
       })
     }).then(function (res) {
@@ -877,6 +878,7 @@
         source: d.item.source,
         page: d.item.page,
         title: d.item.title,
+        thumb: d.item.thumb,
         quality: d.quality
       })
     }).then(function (res) {
