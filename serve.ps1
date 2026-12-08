@@ -396,9 +396,29 @@ function Get-DesktophutPopular {
     ConvertFrom-Desktophut (Invoke-Page 'https://www.desktophut.com/popular-live-wallpapers')
 }
 
+function Get-MotionBgsTagPage {
+    param([string]$Tag, [int]$Page)
+    $url = "https://motionbgs.com/tag:$Tag/$Page/"
+    ConvertFrom-MotionBgs (Invoke-Page $url)
+}
+
+function Get-DesktophutPopularPage {
+    param([int]$Page)
+    $url = "https://www.desktophut.com/popular-live-wallpapers?page=$Page"
+    ConvertFrom-Desktophut (Invoke-Page $url)
+}
+
+function Get-DesktophutTagPage {
+    param([string]$Tag, [int]$Page)
+    $url = "https://www.desktophut.com/tag/$Tag" + $(if ($Page -gt 1) { "?page=$Page" } else { '' })
+    ConvertFrom-Desktophut (Invoke-Page $url)
+}
+
 # ---------------------------------------------------------------- discover
 
 $script:DiscoverCache = @{}
+# URLs already served on earlier pages, so a later page never repeats them.
+$script:DiscoverPageUrls = @{}
 
 function Merge-Feeds {
     param($First, $Second, [int]$Limit = 36)
@@ -413,13 +433,16 @@ function Merge-Feeds {
 }
 
 function Get-DiscoverFeed {
-    param([string]$Topic = 'trending', [switch]$Fresh)
+    param([string]$Topic = 'trending', [int]$Page = 1, [switch]$Fresh)
 
     $key = $Topic.ToLowerInvariant()
+    if ($Page -lt 1) { $Page = 1 }
+    if ($Page -gt 100) { $Page = 100 }
+    $cacheKey = '{0}|{1}' -f $key, $Page
     $now = Get-Date
 
-    if (-not $Fresh -and $script:DiscoverCache.ContainsKey($key)) {
-        $hit = $script:DiscoverCache[$key]
+    if (-not $Fresh -and $script:DiscoverCache.ContainsKey($cacheKey)) {
+        $hit = $script:DiscoverCache[$cacheKey]
         if (($now - $hit.time).TotalMinutes -lt 10) { return $hit.data }
     }
 
@@ -427,34 +450,78 @@ function Get-DiscoverFeed {
     $motion  = @()
     $desktop = @()
 
+    $tags = @('anime', 'games', 'nature', 'cars', 'space', 'cyberpunk')
+
     if ($key -eq 'trending') {
-        try { $motion  = @(Get-MotionBgsHome) }       catch { $errors.Add("motionbgs: $($_.Exception.Message)") }
-        try { $desktop = @(Get-DesktophutPopular) }   catch { $errors.Add("desktophut: $($_.Exception.Message)") }
-        $motion  = @($motion  | Select-Object -First 26)
-        $desktop = @($desktop | Select-Object -First 14)
+        if ($Page -eq 1) {
+            try { $motion  = @(Get-MotionBgsHome) }       catch { $errors.Add("motionbgs: $($_.Exception.Message)") }
+            try { $desktop = @(Get-DesktophutPopular) }   catch { $errors.Add("desktophut: $($_.Exception.Message)") }
+            $motion  = @($motion  | Select-Object -First 26)
+            $desktop = @($desktop | Select-Object -First 14)
+        }
+        else {
+            $tag = $tags[($Page - 2) % $tags.Count]
+            $tagPage = [math]::Floor(($Page - 2) / $tags.Count) + 2
+            $motionTag = if ($tag -eq 'cars') { 'car' } else { $tag }
+            try { $motion  = @(Get-MotionBgsTagPage $motionTag $tagPage) } catch { $errors.Add("motionbgs: $($_.Exception.Message)") }
+            try { $desktop = @(Get-DesktophutPopularPage $Page) }       catch { $errors.Add("desktophut: $($_.Exception.Message)") }
+        }
     }
     else {
-        $queries = @{
-            anime = 'anime'; games = 'game'; nature = 'nature'; cars = 'car';
+        $hutTagMap = @{
+            anime = 'anime'; games = 'games'; nature = 'nature'; cars = 'car';
             space = 'space'; movies = 'movie'; cyberpunk = 'cyberpunk'
         }
-        $query = $key
-        if ($queries.ContainsKey($key)) { $query = $queries[$key] }
+        $motionTagMap = @{
+            anime = 'anime'; games = 'games'; nature = 'nature'; cars = 'car';
+            space = 'space'; movies = ''; cyberpunk = 'cyberpunk'
+        }
+        $hutTag = if ($hutTagMap.ContainsKey($key)) { $hutTagMap[$key] } else { $key }
+        $motionTag = if ($motionTagMap.ContainsKey($key)) { $motionTagMap[$key] } else { $key }
 
-        try { $motion  = @(Search-MotionBgs $query) } catch { $errors.Add("motionbgs: $($_.Exception.Message)") }
-        try { $desktop = @(Search-Desktophut $query) } catch { $errors.Add("desktophut: $($_.Exception.Message)") }
-        $motion  = @($motion  | Select-Object -First 20)
-        $desktop = @($desktop | Select-Object -First 16)
+        if ($Page -eq 1) {
+            $searchMap = @{
+                anime = 'anime'; games = 'game'; nature = 'nature'; cars = 'car';
+                space = 'space'; movies = 'movie'; cyberpunk = 'cyberpunk'
+            }
+            $query = if ($searchMap.ContainsKey($key)) { $searchMap[$key] } else { $key }
+            try { $motion  = @(Search-MotionBgs $query) } catch { $errors.Add("motionbgs: $($_.Exception.Message)") }
+            try { $desktop = @(Search-Desktophut $query) } catch { $errors.Add("desktophut: $($_.Exception.Message)") }
+            $motion  = @($motion  | Select-Object -First 20)
+            $desktop = @($desktop | Select-Object -First 16)
+        }
+        else {
+            if ($motionTag) {
+                try { $motion = @(Get-MotionBgsTagPage $motionTag $Page) } catch { $errors.Add("motionbgs: $($_.Exception.Message)") }
+            }
+            try { $desktop = @(Get-DesktophutTagPage $hutTag $Page) } catch { $errors.Add("desktophut: $($_.Exception.Message)") }
+        }
     }
 
-    $merged = Merge-Feeds $motion $desktop 36
+    $merged = @(Merge-Feeds $motion $desktop 36)
+    if ($Page -gt 1) {
+        $priorUrls = @{}
+        for ($p = 1; $p -lt $Page; $p++) {
+            $priorKey = '{0}|{1}' -f $key, $p
+            if ($script:DiscoverPageUrls.ContainsKey($priorKey)) {
+                foreach ($url in $script:DiscoverPageUrls[$priorKey]) { $priorUrls[$url] = $true }
+            }
+        }
+        if ($priorUrls.Count -gt 0) {
+            $merged = @($merged | Where-Object { -not $priorUrls.ContainsKey([string]$_.page) })
+        }
+    }
+    $script:DiscoverPageUrls[$cacheKey] = @($merged | ForEach-Object { [string]$_.page })
+    $hasMore = (($motion.Count + $desktop.Count) -ge 20)
 
     $data = [pscustomobject]@{
         topic   = $key
+        page    = $Page
+        hasMore = $hasMore
         results = @($merged)
         errors  = @($errors)
     }
-    $script:DiscoverCache[$key] = @{ time = $now; data = $data }
+    $script:DiscoverCache[$cacheKey] = @{ time = $now; data = $data }
     $data
 }
 
@@ -833,8 +900,14 @@ try {
             elseif ($req.HttpMethod -eq 'GET' -and $path -eq '/api/discover') {
                 $topic = [string]$req.QueryString['topic']
                 if ([string]::IsNullOrWhiteSpace($topic)) { $topic = 'trending' }
+                $page = 1
+                $pageRaw = [string]$req.QueryString['page']
+                if (-not [string]::IsNullOrWhiteSpace($pageRaw)) {
+                    $parsed = 0
+                    if ([int]::TryParse($pageRaw, [ref]$parsed) -and $parsed -gt 0) { $page = $parsed }
+                }
                 $fresh = ([string]$req.QueryString['refresh'] -eq '1')
-                Send-Json $ctx (Get-DiscoverFeed $topic -Fresh:$fresh)
+                Send-Json $ctx (Get-DiscoverFeed $topic $page -Fresh:$fresh)
             }
             elseif ($req.HttpMethod -eq 'GET' -and $path -eq '/api/thumb') {
                 $imageUrl = [Uri]::UnescapeDataString([string]$req.QueryString['u'])

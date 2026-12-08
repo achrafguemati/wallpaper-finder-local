@@ -1,6 +1,7 @@
 param(
     [int]$Port = 17890,
-    [switch]$DownloadScene
+    [switch]$DownloadScene,
+    [switch]$Pagination
 )
 
 $ErrorActionPreference = 'Stop'
@@ -48,6 +49,24 @@ Test-Url 'library' '/api/library' {
     param($d)
     if (-not $d.ok) { 'ok is false' }
     elseif ($null -eq $d.entries) { 'missing entries' }
+}
+
+if ($Pagination) {
+    try {
+        $p1 = Invoke-RestMethod -Uri "$base/api/discover?topic=trending&page=1" -Method Get -TimeoutSec 120
+        $p2 = Invoke-RestMethod -Uri "$base/api/discover?topic=trending&page=2" -Method Get -TimeoutSec 120
+        if ($p2.page -ne 2) { $failures.Add('pagination: page=2 not echoed') }
+        if (-not $p2.results -or $p2.results.Count -lt 5) { $failures.Add('pagination: page 2 returned too few items') }
+        $pages1 = @($p1.results | ForEach-Object { $_.page })
+        $pages2 = @($p2.results | ForEach-Object { $_.page })
+        if (($pages1 | Where-Object { $pages2 -contains $_ }).Count -gt 0) { $failures.Add('pagination: page 2 duplicates page 1') }
+        $anime = Invoke-RestMethod -Uri "$base/api/discover?topic=anime&page=2" -Method Get -TimeoutSec 120
+        if (-not $anime.results -or $anime.results.Count -lt 5) { $failures.Add('pagination: topic page 2 returned too few items') }
+        if ($failures.Count -eq 0) { Write-Host 'PASS pagination' -ForegroundColor Green }
+    }
+    catch {
+        $failures.Add("pagination: $($_.Exception.Message)")
+    }
 }
 
 if ($DownloadScene) {
