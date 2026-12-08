@@ -33,6 +33,7 @@
 
   var styleEl = null;
   var grid = null;
+  var layoutEl = null;
   var reloadWrap = null;
   var discoverTab = null;
   var searchTimer = 0;
@@ -120,9 +121,14 @@
       'body.wf-free-mode .browseWallpaperSearchContainer .filterBtn',
       '{display:none!important}',
 
-      /* the native grid host is flex-column; this is the wrapping grid */
-      '#wf-free-grid{min-height:0}',
-      'body.wf-free-mode #wf-free-grid{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;align-content:flex-start;align-items:start}',
+      /* Installed-style shell: grid + pagination left, preview right, shelf bottom */
+      '#wf-free-layout{flex:1 1 auto;width:100%;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 300px;grid-template-rows:minmax(0,1fr) auto;gap:10px}',
+      '#wf-free-left{display:flex;flex-direction:column;min-width:0;min-height:0}',
+      '#wf-free-grid{flex:1 1 auto;min-height:0;overflow-y:auto;display:grid!important;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;align-content:start;align-items:start;padding:1px}',
+      '#wf-free-pagination{flex:0 0 auto;display:flex;justify-content:center;align-items:center;gap:4px;padding:8px 0}',
+      '#wf-preview-panel{grid-column:2;grid-row:1;min-height:0;overflow-y:auto;background:#101c26;border:1px solid #33566b;padding:14px}',
+      '#wf-installed-strip{grid-column:1 / span 2;grid-row:2;min-height:86px;border-top:1px solid #33566b;padding:8px 0;overflow-x:auto}',
+      'body.wf-free-mode .browseWallpaperGridView{overflow:hidden!important}',
       'body.wf-free-mode #wf-free-grid > .wf-card{min-width:0;max-width:none;margin:0}',
       '#wf-free-grid > .wf-card{aspect-ratio:16/9;cursor:pointer}',
       '#wf-free-grid > .wf-card.wf-noimg{background-color:#162a3a}',
@@ -196,26 +202,22 @@
       /* keep the native toolbar and grid inside the real window even when
          Wallpaper Engine's page layout is wider than the visible viewport */
       'body.wf-free-mode .browseWallpaperSourceContainer,body.wf-free-mode .browseWallpaperSearchContainer{width:calc(100vw - 36px)!important;max-width:calc(100vw - 36px)!important;box-sizing:border-box!important}',
-      'body.wf-free-mode .browseWallpaperBrowseContainerLeft,body.wf-free-mode .browseWallpaperBrowseContainerLeftTop,body.wf-free-mode .browseWallpaperGridParent,body.wf-free-mode .browseWallpaperGridAndNavigationView,body.wf-free-mode .browseWallpaperGridView,body.wf-free-mode #wf-free-grid{max-width:calc(100vw - 36px)!important;min-width:0!important}',
+      'body.wf-free-mode .browseWallpaperBrowseContainerLeft,body.wf-free-mode .browseWallpaperBrowseContainerLeftTop,body.wf-free-mode .browseWallpaperGridParent,body.wf-free-mode .browseWallpaperGridAndNavigationView,body.wf-free-mode .browseWallpaperGridView{max-width:calc(100vw - 36px)!important;min-width:0!important}',
       'body.wf-free-mode .browseWallpaperBrowseContainerLeft{overflow:hidden!important}',
 
-      /* Keep the native Mobile / Displays / Settings row. Equal source tabs
-         come from flexing the sourceBox children, never from hiding menus. */
-      'body.wf-free-mode .browseWallpaperSourceContainer .sourceBox{display:flex!important;width:100%!important;max-width:100%!important;flex:1 1 auto!important}',
-      'body.wf-free-mode .browseWallpaperSourceContainer .sourceBox>.browserSourceGroupButton,body.wf-free-mode .browseWallpaperSourceContainer .sourceBox>.browserSourceButton{flex:1 1 0!important;width:auto!important;min-width:0!important}',
-      'body.wf-free-mode .browseWallpaperSourceContainer .browserSourceGroupButton>.browserSourceButton{width:100%!important}',
+      /* Keep the native Mobile / Displays / Settings row, but size source
+         tabs by their labels like the native Installed page. */
+      'body.wf-free-mode .browseWallpaperSourceContainer .sourceBox{display:flex!important;justify-content:flex-start!important;width:100%!important;max-width:100%!important}',
+      'body.wf-free-mode .browseWallpaperSourceContainer .sourceBox>.browserSourceGroupButton,body.wf-free-mode .browseWallpaperSourceContainer .sourceBox>.browserSourceButton,body.wf-free-mode .browseWallpaperSourceContainer .browserSourceGroupButton>.browserSourceButton{flex:0 0 auto!important;width:auto!important;min-width:0!important}',
+      'body.wf-free-mode .browseWallpaperSourceContainer .browserSourceButton{padding-left:10px!important;padding-right:10px!important}',
 
       /* compact search/sort controls for narrow windows */
       '@media (max-width:1100px){',
       'body.wf-free-mode .browseWallpaperSourceContainer,body.wf-free-mode .browseWallpaperSearchContainer{max-width:100%!important;overflow:hidden!important}',
-      'body.wf-free-mode .browseWallpaperSourceContainer .browserSourceGroupButton{width:33.333%!important;min-width:0!important}',
-      'body.wf-free-mode .browseWallpaperSourceContainer .browserSourceGroupButton>.browserSourceButton{width:100%!important}',
-      'body.wf-free-mode .browseWallpaperSourceContainer .browserSourceButton{width:33.333%!important;min-width:0!important;flex:1 1 0!important;padding-left:2px!important;padding-right:2px!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
       'body.wf-free-mode .browseWallpaperSearchContainerSearchField{width:180px!important;flex:0 0 180px!important}',
       'body.wf-free-mode .browseWallpaperSearchContainerSort>droplist{width:140px!important}',
       'body.wf-free-mode .browseWallpaperSearchContainerSort>droplist .dropdown-toggle{overflow:hidden;text-overflow:ellipsis}',
       'body.wf-free-mode .browseWallpaperBrowseContainerLeft,body.wf-free-mode .browseWallpaperBrowseContainerLeftTop,body.wf-free-mode .browseWallpaperGridParent,body.wf-free-mode .browseWallpaperGridAndNavigationView,body.wf-free-mode .browseWallpaperGridView{min-width:0!important;max-width:100%!important;overflow:hidden!important}',
-      'body.wf-free-mode #wf-free-grid{max-width:100%!important;overflow-x:hidden!important}',
       '}',
       '@media (max-width:1000px){',
       '#wf-preview-overlay{padding:12px}',
@@ -275,16 +277,45 @@
     }
   }
 
-  function ensureGrid() {
+  function ensureLayout() {
     var view = q('.browseWallpaperGridView');
     if (!view) return null;
-    if (!grid || !document.documentElement.contains(grid)) {
+    var existing = document.getElementById('wf-free-layout');
+    var existingGrid = document.getElementById('wf-free-grid');
+    if (!existing || !document.documentElement.contains(existing) || !existingGrid ||
+        !document.getElementById('wf-free-pagination') ||
+        !document.getElementById('wf-preview-panel') ||
+        !document.getElementById('wf-installed-strip')) {
+      if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+      layoutEl = make('div');
+      layoutEl.id = 'wf-free-layout';
+      var left = make('div');
+      left.id = 'wf-free-left';
       grid = make('div');
       grid.id = 'wf-free-grid';
-      view.appendChild(grid);
+      var pagination = make('div');
+      pagination.id = 'wf-free-pagination';
+      var panel = make('aside');
+      panel.id = 'wf-preview-panel';
+      var strip = make('div');
+      strip.id = 'wf-installed-strip';
+      left.appendChild(grid);
+      left.appendChild(pagination);
+      layoutEl.appendChild(left);
+      layoutEl.appendChild(panel);
+      layoutEl.appendChild(strip);
+      view.appendChild(layoutEl);
+    }
+    else {
+      layoutEl = existing;
+      grid = existingGrid;
     }
     copyHostClasses();
     return grid;
+  }
+
+  function ensureGrid() {
+    return ensureLayout();
   }
 
   function ensureReloadButton() {
@@ -1087,6 +1118,7 @@
 
     grid = ensureGrid();
     if (grid) {
+      if (layoutEl) layoutEl.style.display = '';
       grid.style.display = '';
       copyHostClasses();
     }
@@ -1122,6 +1154,7 @@
     state.req++;
     document.body.classList.remove('wf-free-mode');
     if (discoverTab) discoverTab.classList.remove('wf-discover-tab');
+    if (layoutEl) layoutEl.style.display = 'none';
     if (grid) grid.style.display = 'none';
     if (reloadWrap) reloadWrap.style.display = 'none';
 
