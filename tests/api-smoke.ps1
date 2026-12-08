@@ -1,0 +1,85 @@
+param(
+    [int]$Port = 17890,
+    [switch]$DownloadScene
+)
+
+$ErrorActionPreference = 'Stop'
+$base = "http://localhost:$Port"
+$failures = New-Object System.Collections.Generic.List[string]
+
+function Test-Url([string]$Name, [string]$Path, [scriptblock]$Check) {
+    try {
+        $data = Invoke-RestMethod -Uri ($base + $Path) -Method Get -TimeoutSec 60
+        $problem = & $Check $data
+        if ($problem) { $failures.Add("$Name`: $problem") }
+        else { Write-Host "PASS $Name" -ForegroundColor Green }
+    }
+    catch {
+        $failures.Add("$Name`: $($_.Exception.Message)")
+    }
+}
+
+function Post-Json([string]$Path, $Body) {
+    Invoke-RestMethod -Uri ($base + $Path) -Method Post -ContentType 'application/json' -Body ($Body | ConvertTo-Json -Compress) -TimeoutSec 900
+}
+
+Test-Url 'status' '/api/status' {
+    param($d)
+    if (-not $d.myprojects) { 'missing myprojects' }
+}
+
+Test-Url 'motionbgs preview' '/api/preview?source=motionbgs&page=https%3A%2F%2Fmotionbgs.com%2Fcolumbina-moongoddess' {
+    param($d)
+    if (-not $d.ok) { 'ok is false' }
+    elseif ($d.kind -ne 'video') { "kind=$($d.kind)" }
+    elseif ($d.preview -notmatch '\.960x540\.mp4') { "preview=$($d.preview)" }
+    elseif (@($d.qualities).Count -lt 2) { 'missing video qualities' }
+}
+
+Test-Url 'desktophut scene preview' '/api/preview?source=desktophut&page=https%3A%2F%2Fwww.desktophut.com%2Fsamurai-under-red-moon-live-wallpaper-sji3' {
+    param($d)
+    if (-not $d.ok) { 'ok is false' }
+    elseif ($d.kind -ne 'scene') { "kind=$($d.kind)" }
+    elseif ($d.preview -notmatch 'previews/.+-player\.mp4') { "preview=$($d.preview)" }
+    elseif (@($d.qualities).Count -lt 1) { 'missing scene quality' }
+}
+
+Test-Url 'library' '/api/library' {
+    param($d)
+    if (-not $d.ok) { 'ok is false' }
+    elseif ($null -eq $d.entries) { 'missing entries' }
+}
+
+if ($DownloadScene) {
+    try {
+        $body = @{
+            source = 'desktophut'
+            page   = 'https://www.desktophut.com/samurai-under-red-moon-live-wallpaper-sji3'
+            title  = 'Smoke Scene'
+            quality = 'scene'
+        }
+        $saved = Post-Json '/api/download' $body
+        if (-not $saved.ok) { $failures.Add('scene download: ok is false') }
+        elseif ($saved.type -ne 'scene') { $failures.Add("scene download: type=$($saved.type)") }
+        elseif (-not (Test-Path -LiteralPath (Join-Path $saved.folder 'project.json'))) { $failures.Add('scene download: project.json missing') }
+        elseif (-not (Test-Path -LiteralPath (Join-Path $saved.folder 'scene.pkg'))) { $failures.Add('scene download: scene.pkg missing') }
+        elseif (-not (Test-Path -LiteralPath (Join-Path $saved.folder 'preview.jpg'))) { $failures.Add('scene download: preview.jpg missing') }
+        else { Write-Host 'PASS scene download' -ForegroundColor Green }
+
+        $used = Post-Json '/api/use' @{ path = (Join-Path $saved.folder 'project.json') }
+        if (-not $used.ok -or -not $used.applied) { $failures.Add('use: not applied') }
+        else { Write-Host 'PASS use' -ForegroundColor Green }
+    }
+    catch {
+        $failures.Add("scene flow: $($_.Exception.Message)")
+    }
+}
+
+if ($failures.Count -gt 0) {
+    Write-Host ''
+    foreach ($f in $failures) { Write-Host "FAIL $f" -ForegroundColor Red }
+    exit 1
+}
+
+Write-Host ''
+Write-Host 'All API smoke checks passed.' -ForegroundColor Green

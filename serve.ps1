@@ -20,10 +20,11 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 
 $ScriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 if (-not $WeRoot) { $WeRoot = Split-Path -Parent $ScriptRoot }
-$PublicDir  = Join-Path $ScriptRoot 'public'
-$CacheDir   = Join-Path $ScriptRoot '.cache\thumbs'
-$MyProjects = Join-Path $WeRoot 'projects\myprojects'
-$WeExe      = Join-Path $WeRoot 'wallpaper64.exe'
+$PublicDir   = Join-Path $ScriptRoot 'public'
+$CacheDir    = Join-Path $ScriptRoot '.cache\thumbs'
+$LibraryFile = Join-Path $ScriptRoot '.cache\library.json'
+$MyProjects  = Join-Path $WeRoot 'projects\myprojects'
+$WeExe       = Join-Path $WeRoot 'wallpaper64.exe'
 
 if (-not (Test-Path -LiteralPath $CacheDir)) {
     New-Item -ItemType Directory -Path $CacheDir -Force | Out-Null
@@ -81,6 +82,165 @@ function Read-Json {
     try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
     if ([string]::IsNullOrWhiteSpace($text)) { return $null }
     $text | ConvertFrom-Json
+}
+
+function Get-SafeName {
+    param([string]$Name, [string]$Fallback = 'wallpaper')
+    $safe = $Name
+    if ([string]::IsNullOrWhiteSpace($safe)) { $safe = $Fallback }
+    $safe = ($safe -replace '[\\/:*?"<>|]', ' ' -replace '\s+', ' ').Trim().TrimEnd('.')
+    if ([string]::IsNullOrWhiteSpace($safe)) { $safe = 'wallpaper' }
+    if ($safe -match '^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$') { $safe = '_' + $safe }
+    if ($safe.Length -gt 120) { $safe = $safe.Substring(0, 120).Trim() }
+    $safe
+}
+
+function Get-Library {
+    $entries = @()
+    if (Test-Path -LiteralPath $LibraryFile) {
+        try {
+            $data = Get-Content -LiteralPath $LibraryFile -Raw | ConvertFrom-Json
+            if ($data.entries) { $entries = @($data.entries) }
+        }
+        catch { }
+    }
+    $entries = @($entries | Where-Object { $_.path -and (Test-Path -LiteralPath ([string]$_.path)) })
+
+    $files = New-Object System.Collections.Generic.List[string]
+    if (Test-Path -LiteralPath $MyProjects) {
+        foreach ($file in @(Get-ChildItem -LiteralPath $MyProjects -File -Filter '*.mp4' -ErrorAction SilentlyContinue)) {
+            $files.Add($file.Name)
+        }
+        foreach ($folder in @(Get-ChildItem -LiteralPath $MyProjects -Directory -ErrorAction SilentlyContinue)) {
+            if (Test-Path -LiteralPath (Join-Path $folder.FullName 'project.json')) {
+                $files.Add($folder.Name)
+            }
+        }
+    }
+
+    [pscustomobject]@{
+        ok      = $true
+        entries = @($entries)
+        files   = @($files)
+    }
+}
+
+function Save-LibraryEntry {
+    param($Entry)
+    if (-not $Entry -or -not $Entry.path) { return }
+
+    $entries = @()
+    if (Test-Path -LiteralPath $LibraryFile) {
+        try {
+            $data = Get-Content -LiteralPath $LibraryFile -Raw | ConvertFrom-Json
+            if ($data.entries) { $entries = @($data.entries) }
+        }
+        catch { }
+    }
+
+    $key = [string]$Entry.page
+    if ($key) {
+        $entries = @($entries | Where-Object { [string]$_.page -ne $key })
+    }
+    $entries += [pscustomobject]@{
+        page        = [string]$Entry.page
+        source      = [string]$Entry.source
+        title       = [string]$Entry.title
+        path        = [string]$Entry.path
+        folder      = [string]$Entry.folder
+        type        = [string]$Entry.type
+        installedAt = (Get-Date).ToUniversalTime().ToString('o')
+    }
+
+    $payload = [pscustomobject]@{ version = 1; entries = @($entries) }
+    $json = ConvertTo-Json -InputObject $payload -Depth 8
+    [IO.File]::WriteAllText($LibraryFile, $json, (New-Object Text.UTF8Encoding($false)))
+}
+
+function Get-Preview {
+    param([string]$Source, [string]$PageUrl)
+
+    if ($Source -eq 'motionbgs') {
+        if ($PageUrl -notmatch '^https://motionbgs\.com/') { throw 'Invalid motionbgs page URL.' }
+        $kind = 'video'
+        $qualities = @(
+            [pscustomobject]@{ value = '2160p'; label = '4K' },
+            [pscustomobject]@{ value = '1080p'; label = 'HD' }
+        )
+        try {
+            $page = Invoke-Page $PageUrl
+            $m = [regex]::Match($page, 'https?://motionbgs\.com/media/(\d+)/([a-z0-9-]+)\.(?:960x540|1920x1080|3840x2160)\.mp4')
+            if ($m.Success) {
+                $preview = "https://motionbgs.com/media/$($m.Groups[1].Value)/$($m.Groups[2].Value).960x540.mp4"
+            }
+            else {
+                $preview = [regex]::Match($page, 'https?://motionbgs\.com/media/[^"''\s<>]+\.mp4').Value
+            }
+            $poster = [regex]::Match($page, 'https?://motionbgs\.com/i/c/[^"''\s<>]+\.(?:jpg|jpeg|png|webp)').Value
+            return [pscustomobject]@{
+                ok        = $true
+                source    = $Source
+                page      = $PageUrl
+                kind      = $kind
+                preview   = $preview
+                poster    = $poster
+                qualities = @($qualities)
+            }
+        }
+        catch {
+            return [pscustomobject]@{
+                ok        = $true
+                source    = $Source
+                page      = $PageUrl
+                kind      = $kind
+                preview   = ''
+                poster    = ''
+                qualities = @($qualities)
+                warning   = $_.Exception.Message
+            }
+        }
+    }
+
+    if ($Source -eq 'desktophut') {
+        if ($PageUrl -notmatch '^https://www\.desktophut\.com/') { throw 'Invalid desktophut page URL.' }
+        try {
+            $page = Invoke-Page $PageUrl
+            $preview = [regex]::Match($page, 'https?://(?:www\.)?desktophut\.com/previews/[^"''\s<>]+\.mp4').Value
+            $zip = [regex]::Match($page, 'https?://(?:www\.|media\.)?desktophut\.com/files/[^"''\s<>]+\.zip').Value
+            $mp4 = [regex]::Match($page, 'https?://media\.desktophut\.com/files/[^"''\s<>]+\.mp4').Value
+            $kind = if ($zip) { 'scene' } elseif ($mp4) { 'video' } else { 'scene' }
+            $qualities = if ($kind -eq 'scene') {
+                @([pscustomobject]@{ value = 'scene'; label = 'Scene 4K' })
+            }
+            else {
+                @([pscustomobject]@{ value = 'source'; label = 'Source' })
+            }
+            $poster = [regex]::Match($page, 'https?://(?:www\.)?desktophut\.com/(?:thumbnails|previews)/[^"''\s<>]+\.(?:jpg|jpeg|png|webp)').Value
+            return [pscustomobject]@{
+                ok        = $true
+                source    = $Source
+                page      = $PageUrl
+                kind      = $kind
+                preview   = $preview
+                poster    = $poster
+                qualities = @($qualities)
+            }
+        }
+        catch {
+            return [pscustomobject]@{
+                ok        = $true
+                source    = $Source
+                page      = $PageUrl
+                kind      = 'scene'
+                preview   = ''
+                poster    = ''
+                qualities = @([pscustomobject]@{ value = 'scene'; label = 'Scene 4K' })
+                warning   = $_.Exception.Message
+            }
+        }
+    }
+
+    throw "Unknown source: $Source"
 }
 
 # ---------------------------------------------------------------- thumbnails
@@ -296,6 +456,108 @@ function Get-DiscoverFeed {
 
 # ---------------------------------------------------------------- download
 
+function Install-DesktophutScene {
+    param(
+        [string]$ZipUrl,
+        [string]$Title,
+        [string]$PageUrl,
+        [string]$Fallback
+    )
+
+    $safe = Get-SafeName $Title $Fallback
+    $dest = Join-Path $MyProjects $safe
+    $n = 2
+    while (Test-Path -LiteralPath $dest) {
+        $existingProject = Join-Path $dest 'project.json'
+        if (Test-Path -LiteralPath $existingProject) {
+            $bytes = (Get-ChildItem -LiteralPath $dest -Recurse -File -ErrorAction SilentlyContinue |
+                Measure-Object Length -Sum).Sum
+            return [pscustomobject]@{
+                path     = $existingProject
+                folder   = $dest
+                name     = (Split-Path -Leaf $dest)
+                title    = $safe
+                type     = 'scene'
+                bytes    = $bytes
+                existing = $true
+                source   = 'desktophut'
+                page     = $PageUrl
+            }
+        }
+        $dest = Join-Path $MyProjects ("$safe ($n)")
+        $n++
+    }
+
+    $tmpRoot = Join-Path ([IO.Path]::GetTempPath()) ('wf-scene-' + [guid]::NewGuid().ToString('N'))
+    $tmpZip = $tmpRoot + '.zip'
+    New-Item -ItemType Directory -Path $tmpRoot -Force | Out-Null
+    try {
+        Invoke-WebRequest -Uri $ZipUrl -OutFile $tmpZip -UseBasicParsing -Headers @{ 'User-Agent' = $UA } -TimeoutSec 600 | Out-Null
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Compression.ZipFile]::ExtractToDirectory($tmpZip, $tmpRoot)
+
+        $projectFile = Get-ChildItem -LiteralPath $tmpRoot -Recurse -File -Filter 'project.json' -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+        if (-not $projectFile) { throw 'The DesktopHut package has no project.json.' }
+        $srcDir = $projectFile.DirectoryName
+        if (-not (Test-Path -LiteralPath (Join-Path $srcDir 'scene.pkg'))) {
+            throw 'The DesktopHut package has no scene.pkg.'
+        }
+
+        New-Item -ItemType Directory -Path $dest -Force | Out-Null
+        Copy-Item -Path (Join-Path $srcDir '*') -Destination $dest -Recurse -Force
+
+        $previewName = 'preview.jpg'
+        $previewDest = Join-Path $dest 'preview.jpg'
+        if (-not (Test-Path -LiteralPath $previewDest)) {
+            $copied = $false
+            foreach ($candidate in @('original-preview.jpg', 'thumbnail.jpg')) {
+                $sourcePreview = Join-Path $dest $candidate
+                if (Test-Path -LiteralPath $sourcePreview) {
+                    Copy-Item -LiteralPath $sourcePreview -Destination $previewDest -Force
+                    $copied = $true
+                    break
+                }
+            }
+            if (-not $copied) {
+                foreach ($candidate in @('preview.png', 'thumbnail.png')) {
+                    $sourcePreview = Join-Path $dest $candidate
+                    if (Test-Path -LiteralPath $sourcePreview) {
+                        Copy-Item -LiteralPath $sourcePreview -Destination (Join-Path $dest 'preview.png') -Force
+                        $previewName = 'preview.png'
+                        break
+                    }
+                }
+            }
+        }
+
+        $project = Get-Content -LiteralPath (Join-Path $dest 'project.json') -Raw | ConvertFrom-Json
+        $project | Add-Member -NotePropertyName title -NotePropertyValue $safe -Force
+        $project | Add-Member -NotePropertyName preview -NotePropertyValue $previewName -Force
+        if (-not $project.file) { $project | Add-Member -NotePropertyName file -NotePropertyValue 'scene.json' -Force }
+        $projectJson = ConvertTo-Json -InputObject $project -Depth 10
+        [IO.File]::WriteAllText((Join-Path $dest 'project.json'), $projectJson, (New-Object Text.UTF8Encoding($false)))
+
+        $bytes = (Get-ChildItem -LiteralPath $dest -Recurse -File -ErrorAction SilentlyContinue |
+            Measure-Object Length -Sum).Sum
+        return [pscustomobject]@{
+            path     = (Join-Path $dest 'project.json')
+            folder   = $dest
+            name     = (Split-Path -Leaf $dest)
+            title    = $safe
+            type     = 'scene'
+            bytes    = $bytes
+            existing = $false
+            source   = 'desktophut'
+            page     = $PageUrl
+        }
+    }
+    finally {
+        Remove-Item -LiteralPath $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $tmpZip -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Save-Wallpaper {
     param(
         [string]$Source,
@@ -303,6 +565,8 @@ function Save-Wallpaper {
         [string]$Title,
         [string]$Quality
     )
+
+    $fallback = [regex]::Match($PageUrl, '/([^/]+)/?$').Groups[1].Value
 
     if ($Source -eq 'motionbgs') {
         if ($PageUrl -notmatch '^https://motionbgs\.com/') { throw 'Invalid motionbgs page URL.' }
@@ -319,26 +583,38 @@ function Save-Wallpaper {
     elseif ($Source -eq 'desktophut') {
         if ($PageUrl -notmatch '^https://www\.desktophut\.com/') { throw 'Invalid desktophut page URL.' }
         $page = Invoke-Page $PageUrl
-        $url  = [regex]::Match($page, 'https?://media\.desktophut\.com/files/[^"''\s>]+\.mp4').Value
-        if (-not $url) { throw 'This item has no direct MP4 download on desktophut.' }
-        $fallback = [regex]::Match($PageUrl, '/([^/]+)/?$').Groups[1].Value
+        $zip = [regex]::Match($page, 'https?://(?:www\.|media\.)?desktophut\.com/files/[^"''\s<>]+\.zip').Value
+        if ($zip) {
+            $scene = Install-DesktophutScene -ZipUrl $zip -Title $Title -PageUrl $PageUrl -Fallback $fallback
+            Save-LibraryEntry $scene
+            return $scene
+        }
+        $url = [regex]::Match($page, 'https?://media\.desktophut\.com/files/[^"''\s<>]+\.mp4').Value
+        if (-not $url) { throw 'This item has no downloadable video or scene package on desktophut.' }
     }
     else {
         throw "Unknown source: $Source"
     }
 
-    $name = $Title
-    if ([string]::IsNullOrWhiteSpace($name)) { $name = $fallback }
-    $safe = ($name -replace '[\\/:*?"<>|]', ' ' -replace '\s+', ' ').Trim().TrimEnd('.')
-    if ([string]::IsNullOrWhiteSpace($safe)) { $safe = 'wallpaper' }
-    if ($safe.Length -gt 120) { $safe = $safe.Substring(0, 120).Trim() }
-
+    $safe = Get-SafeName $Title $fallback
     $dest = Join-Path $MyProjects ($safe + '.mp4')
     $n = 2
     while (Test-Path -LiteralPath $dest) {
         $existing = Get-Item -LiteralPath $dest
         if ($existing.Length -gt 0) {
-            return [pscustomobject]@{ path = $dest; bytes = $existing.Length; existing = $true }
+            $result = [pscustomobject]@{
+                path     = $dest
+                folder   = $MyProjects
+                name     = (Split-Path -Leaf $dest)
+                title    = $safe
+                type     = 'video'
+                bytes    = $existing.Length
+                existing = $true
+                source   = $Source
+                page     = $PageUrl
+            }
+            Save-LibraryEntry $result
+            return $result
         }
         $dest = Join-Path $MyProjects ("$safe ($n).mp4")
         $n++
@@ -352,16 +628,32 @@ function Save-Wallpaper {
         Remove-Item -LiteralPath $dest -Force -ErrorAction SilentlyContinue
         throw 'Download failed - the server returned an empty file.'
     }
-    [pscustomobject]@{ path = $dest; bytes = $size; existing = $false }
+
+    $result = [pscustomobject]@{
+        path     = $dest
+        folder   = $MyProjects
+        name     = (Split-Path -Leaf $dest)
+        title    = $safe
+        type     = 'video'
+        bytes    = $size
+        existing = $false
+        source   = $Source
+        page     = $PageUrl
+    }
+    Save-LibraryEntry $result
+    $result
 }
 
 # ---------------------------------------------------------------- app state
 
 function Get-Status {
     $videos = @(Get-ChildItem -LiteralPath $MyProjects -File -Filter '*.mp4' -ErrorAction SilentlyContinue)
+    $scenes = @(Get-ChildItem -LiteralPath $MyProjects -Directory -ErrorAction SilentlyContinue |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'project.json') })
     [pscustomobject]@{
         myprojects    = $MyProjects
         videos        = $videos.Count
+        scenes        = $scenes.Count
         engineRunning = [bool](Get-Process wallpaper64 -ErrorAction SilentlyContinue)
         install       = $WeRoot
     }
@@ -386,6 +678,72 @@ function Restart-Engine {
     Start-Sleep -Seconds 4
     $running = [bool](Get-Process wallpaper64, wallpaperui -ErrorAction SilentlyContinue)
     [pscustomobject]@{ ok = $true; launched = $running }
+}
+
+function Ensure-Engine {
+    if (Get-Process wallpaper64 -ErrorAction SilentlyContinue) { return $true }
+
+    $launcher = Join-Path $WeRoot 'launcher.exe'
+    if (Test-Path -LiteralPath $launcher) {
+        Start-Process -FilePath $launcher -WorkingDirectory $WeRoot
+    }
+    elseif (Test-Path -LiteralPath $WeExe) {
+        Start-Process -FilePath $WeExe -WorkingDirectory $WeRoot
+    }
+    else {
+        return $false
+    }
+
+    for ($i = 0; $i -lt 20; $i++) {
+        Start-Sleep -Milliseconds 500
+        if (Get-Process wallpaper64 -ErrorAction SilentlyContinue) { return $true }
+    }
+    return $false
+}
+
+function Use-Wallpaper {
+    param([string]$Path)
+
+    if ([string]::IsNullOrWhiteSpace($Path)) { throw 'Missing wallpaper path.' }
+    $full = [IO.Path]::GetFullPath($Path)
+    $root = [IO.Path]::GetFullPath($MyProjects).TrimEnd('\') + '\'
+    if (-not $full.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Wallpaper path is outside projects\myprojects.'
+    }
+    if (-not (Test-Path -LiteralPath $full)) { throw 'Wallpaper path does not exist.' }
+    $fileName = [IO.Path]::GetFileName($full)
+    $ext = [IO.Path]::GetExtension($full).ToLowerInvariant()
+    if ($ext -ne '.mp4' -and $fileName -ne 'project.json') {
+        throw 'Use an MP4 or a scene project.json.'
+    }
+    if (-not (Test-Path -LiteralPath $WeExe)) { throw "Wallpaper Engine executable not found: $WeExe" }
+    if (-not (Ensure-Engine)) { throw 'Wallpaper Engine is not running and could not be started.' }
+
+    $psi = New-Object Diagnostics.ProcessStartInfo
+    $psi.FileName = $WeExe
+    $psi.Arguments = '-control openWallpaper -file "' + $full + '"'
+    $psi.WorkingDirectory = $WeRoot
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.CreateNoWindow = $true
+
+    $process = [Diagnostics.Process]::Start($psi)
+    $stdout = $process.StandardOutput.ReadToEnd()
+    $stderr = $process.StandardError.ReadToEnd()
+    $process.WaitForExit(30000) | Out-Null
+    if ($process.ExitCode -ne 0) {
+        $detail = (($stderr + ' ' + $stdout) -replace '\s+', ' ').Trim()
+        if (-not $detail) { $detail = "exit code $($process.ExitCode)" }
+        throw "Wallpaper Engine could not apply it: $detail"
+    }
+
+    [pscustomobject]@{
+        ok            = $true
+        applied       = $true
+        path          = $full
+        engineRunning = $true
+    }
 }
 
 function Show-InExplorer {
@@ -465,6 +823,14 @@ try {
                 $imageUrl = [Uri]::UnescapeDataString([string]$req.QueryString['u'])
                 Send-Thumb $ctx $imageUrl
             }
+            elseif ($req.HttpMethod -eq 'GET' -and $path -eq '/api/preview') {
+                $source = [string]$req.QueryString['source']
+                $page = [Uri]::UnescapeDataString([string]$req.QueryString['page'])
+                Send-Json $ctx (Get-Preview -Source $source -PageUrl $page)
+            }
+            elseif ($req.HttpMethod -eq 'GET' -and $path -eq '/api/library') {
+                Send-Json $ctx (Get-Library)
+            }
             elseif ($req.HttpMethod -eq 'GET' -and $path -eq '/api/status') {
                 Send-Json $ctx (Get-Status)
             }
@@ -497,10 +863,25 @@ try {
                 Send-Json $ctx ([pscustomobject]@{
                     ok       = $true
                     path     = $saved.path
-                    name     = (Split-Path -Leaf $saved.path)
+                    folder   = $saved.folder
+                    name     = $saved.name
+                    title    = $saved.title
+                    type     = $saved.type
                     mb       = [math]::Round($saved.bytes / 1MB, 1)
                     existing = $saved.existing
+                    entry    = [pscustomobject]@{
+                        page   = $saved.page
+                        source = $saved.source
+                        title  = $saved.title
+                        path   = $saved.path
+                        folder = $saved.folder
+                        type   = $saved.type
+                    }
                 })
+            }
+            elseif ($req.HttpMethod -eq 'POST' -and $path -eq '/api/use') {
+                $body = Read-Json $ctx
+                Send-Json $ctx (Use-Wallpaper -Path ([string]$body.path))
             }
             elseif ($req.HttpMethod -eq 'POST' -and $path -eq '/api/reveal') {
                 $body = Read-Json $ctx
