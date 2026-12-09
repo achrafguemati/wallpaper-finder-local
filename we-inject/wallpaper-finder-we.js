@@ -24,6 +24,7 @@
     loading: false,
     req: 0,
     drawer: null,
+    installed: {},
     sortLabel: '',
     sortDesc: false,
     placeholder: '',
@@ -324,7 +325,6 @@
       'body.wf-free-mode .browseWallpaperFilter,',
       '{display:none!important}',
       'body.wf-free-mode .browseWallpaperSearchContainerSort{position:relative;z-index:40}',
-      'body.wf-free-mode .browseWallpaperSearchContainer{padding-right:312px!important}',
       'body.wf-free-mode .browseWallpaperPagination.wf-has-our-pagination > *:not(#wf-free-pagination){display:none!important}',
       'body.wf-free-mode .browseWallpaperGridView .browseWallpaperImage:not(.wf-card){display:none!important}',
 
@@ -334,17 +334,17 @@
       '#wf-free-grid{width:100%;display:grid!important;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:8px;align-content:start;align-items:start;padding:1px}',
       '#wf-free-pagination{display:none;align-items:center;gap:4px}',
       'body.wf-free-mode #wf-free-pagination{display:inline-flex}',
-      '#wf-free-pagination .wf-page-btn{min-width:28px;height:28px;padding:0 8px;border:1px solid #33566b;background:#0a141b;color:#cfe3ee;font-size:12px;line-height:1;cursor:pointer;border-radius:0}',
+      '#wf-free-pagination .wf-page-btn{min-width:34px;height:34px;padding:0 8px;border:1px solid #33566b;background:#0a141b;color:#cfe3ee;font-size:12px;line-height:1;cursor:pointer;border-radius:0}',
       '#wf-free-pagination .wf-page-btn:hover:not(:disabled){border-color:#6ea0b9;color:#fff}',
       '#wf-free-pagination .wf-page-btn.is-on{background:#4f88a5;border-color:#6ea0b9;color:#fff}',
       '#wf-free-pagination .wf-page-btn:disabled{opacity:.45;cursor:default}',
       '#wf-free-pagination .wf-page-btn:focus-visible{outline:2px solid #8fc7df;outline-offset:1px}',
       '#wf-free-pagination .wf-page-ellipsis{color:rgba(232,241,246,.5);font-size:12px;padding:0 2px}',
-      '#wf-preview-panel{display:none;height:100%;overflow-y:auto;padding:14px;box-sizing:border-box}',
+      '#wf-preview-panel{display:none;height:100%;overflow-y:auto;padding:14px 10px 14px 20px;box-sizing:border-box}',
       'body.wf-free-mode #wf-preview-panel{display:block}',
       'body.wf-free-mode .browseWallpaperDetailView.wf-has-panel > *:not(#wf-preview-panel){display:none!important}',
       '#wf-free-grid > .wf-card{min-width:0;max-width:none;margin:0}',
-      '#wf-free-grid > .wf-card{aspect-ratio:16/9;cursor:pointer}',
+      '#wf-free-grid > .wf-card{aspect-ratio:1/1;cursor:pointer}',
       '#wf-free-grid > .wf-card.wf-noimg{background-color:#162a3a}',
       '#wf-free-grid > .wf-card .wf-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
       '#wf-free-grid > .wf-card:focus-visible{outline:2px solid #6ea0b9;outline-offset:-2px}',
@@ -363,21 +363,35 @@
       /* native-styled persistent preview panel */
       '#wf-preview-panel [hidden]{display:none!important}',
       '#wf-preview-panel .wf-panel{position:relative;display:flex;flex-direction:column;gap:10px;min-height:100%}',
-      '#wf-preview-panel .wf-panel-title-row{display:flex;align-items:flex-start;gap:8px}',
-      '#wf-preview-panel .wf-panel-title-row h2{flex:1 1 auto;min-width:0}',
-      '#wf-preview-panel .wf-panel-close{flex:0 0 auto;width:26px;height:26px;padding:0;display:inline-flex;align-items:center;justify-content:center;background:#223c4b;border:1px solid #4f88a5;color:#dceef7;font-size:16px;line-height:1;border-radius:0;cursor:pointer}',
-      '#wf-preview-panel .wf-panel-close:hover{background:#4f88a5;color:#fff}',
+      '#wf-preview-panel .wf-actions{display:flex;flex-direction:column;gap:8px;margin-top:14px}',
+      '#wf-preview-panel .wf-detail-btn{width:100%;height:36px;font-size:14px;border-radius:0;cursor:pointer}',
+      '#wf-preview-panel .wf-install{background:#4f88a5;border:1px solid #6ea0b9;color:#fff}',
+      '#wf-preview-panel .wf-install:hover:not(:disabled){background:#5d9cbd}',
+      '#wf-preview-panel .wf-use{background:#223c4b;border:1px solid #4f88a5;color:#dceef7}',
+      '#wf-preview-panel .wf-use:hover:not(:disabled){background:#2d4d63}',
+      '#wf-preview-panel .wf-detail-btn:disabled{opacity:.45;cursor:default}',
+      '#wf-preview-panel .wf-props{margin-top:20px}',
+      '#wf-preview-panel .wf-props.is-disabled{opacity:.45;pointer-events:none}',
+      '#wf-preview-panel .wf-props-head{display:flex;align-items:center;gap:10px;margin-bottom:6px}',
+      '#wf-preview-panel .wf-props-title{font-size:14px;color:#fff}',
+      '#wf-preview-panel .wf-props-rule{flex:1 1 auto;height:1px;background:#33566b}',
+      '#wf-preview-panel .wf-props-row{display:flex;align-items:center;gap:8px;padding:7px 0;font-size:13px;color:rgba(255,255,255,.8)}',
+      '#wf-preview-panel .wf-props-icon{width:18px;flex:0 0 18px;color:#aaa;font-size:14px;text-align:center}',
+      '#wf-preview-panel .wf-props-label{flex:1 1 auto}',
+      '#wf-preview-panel .wf-props-val{min-width:86px;padding:3px 8px;background:#101c26;border:1px solid #223c4b;color:#cfe3ee;font-size:12px}',
+      '#wf-preview-panel .wf-props-slider{position:relative;width:110px;height:4px;background:#33566b}',
+      '#wf-preview-panel .wf-props-slider-knob{position:absolute;top:-4px;right:0;width:12px;height:12px;background:#cfe3ee}',
+      '#wf-preview-panel .wf-props-check{display:inline-block;width:16px;height:16px;border:1px solid #4f88a5;background:#101c26}',
+      '#wf-preview-panel .wf-props-num{font-size:12px;color:rgba(255,255,255,.7)}',
       '#wf-preview-panel .wf-panel-empty{flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:240px;color:rgba(232,241,246,.45);font-size:13px;text-align:center}',
       '#wf-preview-panel .wf-panel-empty-icon{font-size:42px;color:rgba(255,255,255,.16)}',
-      '#wf-preview-panel .wf-panel-media{position:relative;flex:0 0 auto;width:100%;aspect-ratio:16/9;background-color:#010203;background-position:center;background-size:cover;background-repeat:no-repeat;border:1px solid #223c4b;overflow:hidden}',
-      '#wf-preview-panel .wf-panel-media::before{content:"";position:absolute;top:0;right:0;bottom:0;left:0;background:rgba(1,2,3,.45);z-index:1;pointer-events:none}',
+      '#wf-preview-panel .wf-panel-media{position:relative;flex:0 0 auto;height:260px;background:#000}',
       '#wf-preview-panel .wf-poster{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:contain;background:transparent;z-index:2}',
       '#wf-preview-panel .wf-panel-fallback{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:36px;color:rgba(255,255,255,.18);z-index:2;display:none}',
       '#wf-preview-panel .wf-panel-media.wf-noimg .wf-panel-fallback{display:block}',
-      '#wf-preview-panel .wf-badge{position:absolute;top:8px;left:8px;z-index:3;display:inline-flex;align-items:center;height:22px;padding:0 8px;background:rgba(1,2,3,.72);border:1px solid rgba(110,160,185,.75);color:#cfe6f1;font-size:11px;letter-spacing:.03em;text-transform:uppercase}',
-      '#wf-preview-panel .wf-type{left:auto;right:8px}',
-      '#wf-preview-panel h2{margin:0;font-size:18px;font-weight:600;line-height:1.3;color:#fff;overflow-wrap:anywhere}',
-      '#wf-preview-panel .wf-meta{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12px;color:rgba(232,241,246,.62)}',
+      '#wf-preview-panel .wf-type-text{font-size:14px;color:rgba(255,255,255,.85)}',
+      '#wf-preview-panel h2{margin:0;font-size:17px;font-weight:400;line-height:1.3;color:#fff;overflow-wrap:anywhere}',
+      '#wf-preview-panel .wf-meta{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center;font-size:12px;color:rgba(232,241,246,.62);text-align:center}',
       '#wf-preview-panel .wf-q:hover{border-color:#6ea0b9;color:#fff}',
       '#wf-preview-panel .wf-q.is-on{background:#4f88a5;border-color:#6ea0b9;color:#fff}',
       '#wf-preview-panel .wf-q:focus-visible{outline:2px solid #8fc7df;outline-offset:2px}',
@@ -391,9 +405,9 @@
       'body.wf-free-mode .browserSourceButton.sourceOverrideActive:not(.wf-discover-tab){background:#101c26!important;color:inherit!important;border-color:#6ea0b9!important;top:2px!important;padding:2px 4px 0!important;bottom:auto!important}',
       'body.wf-free-mode .browserSourceButton.wf-discover-tab{background:#6ea0b9!important;color:#fff!important;border-color:#6ea0b9!important;top:0!important;padding:2px 4px!important;bottom:1px!important}',
 
-      /* keep the native toolbar and grid inside the real window even when
-         Wallpaper Engine's page layout is wider than the visible viewport */
-      'body.wf-free-mode .browseWallpaperSourceContainer,body.wf-free-mode .browseWallpaperSearchContainer{width:calc(100vw - 36px)!important;max-width:calc(100vw - 36px)!important;box-sizing:border-box!important}',
+      /* toolbar/grid keep native widths (inside the flex left column):
+         forcing 100vw pushed the Mobile/Displays/Settings row and the
+         sort droplist underneath the detail panel. */
       'body.wf-free-mode .browseWallpaperBrowseContainerLeft,body.wf-free-mode .browseWallpaperBrowseContainerLeftTop,body.wf-free-mode .browseWallpaperGridParent,body.wf-free-mode .browseWallpaperGridAndNavigationView,body.wf-free-mode .browseWallpaperGridView{max-width:calc(100vw - 36px)!important;min-width:0!important}',
       'body.wf-free-mode .browseWallpaperBrowseContainerLeft{overflow:hidden!important}',
 
@@ -651,6 +665,7 @@
         var card = qa('.wf-card', grid)[idx];
         if (card) {
           card.classList.add('wf-selected');
+      card.classList.add('selected');
           state.drawer.card = card;
         }
       }
@@ -857,46 +872,84 @@
     empty.appendChild(make('div', 'wf-panel-empty-text', 'Select a wallpaper to preview'));
     panel.appendChild(empty);
 
-    var media = make('div', 'wf-panel-media');
-    var poster = make('img', 'wf-poster');
+    var media = make('div', 'previewContainer');
+    var mediaInner = make('div', 'browseWallpaperDetailsViewInner');
+    var poster = make('img', 'previewImage wf-poster');
     poster.alt = '';
-    media.appendChild(poster);
-    media.appendChild(make('span', 'fas fa-image wf-panel-fallback'));
-    var sourceBadge = make('span', 'wf-badge wf-source', '');
-    var typeBadge = make('span', 'wf-badge wf-type', '');
-    media.appendChild(sourceBadge);
-    media.appendChild(typeBadge);
+    var fallback = make('span', 'fas fa-image wf-panel-fallback');
+    mediaInner.appendChild(poster);
+    mediaInner.appendChild(fallback);
+    media.appendChild(mediaInner);
     panel.appendChild(media);
 
-    var titleRow = make('div', 'wf-panel-title-row');
-    var title = make('h2', '', '');
+    var info = make('div', 'info');
+    var titleRow = make('div', 'infoRow center');
+    var title = make('h2');
     title.id = 'wf-panel-title';
-    var closeBtn = make('button', 'wf-panel-close', '\u00d7');
-    closeBtn.type = 'button';
-    closeBtn.title = 'Close preview';
-    closeBtn.setAttribute('aria-label', 'Close preview');
-    closeBtn.addEventListener('click', function (ev) {
+    titleRow.appendChild(title);
+    info.appendChild(titleRow);
+
+    var typeRow = make('div', 'infoRow center');
+    var typeText = make('span', 'wf-type-text');
+    typeRow.appendChild(typeText);
+    info.appendChild(typeRow);
+
+    var meta = make('div', 'wf-meta');
+    info.appendChild(meta);
+    panel.appendChild(info);
+
+    var actions = make('div', 'wf-actions');
+    var installBtn = make('button', 'wf-install wf-detail-btn', 'Install');
+    installBtn.type = 'button';
+    installBtn.title = 'Install into projects\\myprojects';
+    installBtn.addEventListener('click', function (ev) {
       ev.preventDefault();
       ev.stopPropagation();
-      closePreview();
+      installCurrent();
     });
-    titleRow.appendChild(title);
-    titleRow.appendChild(closeBtn);
-    panel.appendChild(titleRow);
+    var useBtn = make('button', 'wf-use wf-detail-btn', 'Use wallpaper');
+    useBtn.type = 'button';
+    useBtn.title = 'Apply this wallpaper';
+    useBtn.disabled = true;
+    useBtn.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      useCurrent();
+    });
+    actions.appendChild(installBtn);
+    actions.appendChild(useBtn);
+    panel.appendChild(actions);
 
-    var meta = make('div', 'wf-meta', '');
-    panel.appendChild(meta);
-
-    var line = make('div', 'wf-line', '');
+    var line = make('div', 'wf-line');
     line.setAttribute('role', 'status');
     panel.appendChild(line);
+
+    var props = make('div', 'wf-props is-disabled');
+    props.appendChild(make('div', 'wf-props-head', 'Properties'));
+    function propRow(icon, label, valueHtml) {
+      var row = make('div', 'wf-props-row');
+      row.appendChild(make('span', 'fas ' + icon + ' wf-props-icon'));
+      row.appendChild(make('span', 'wf-props-label', label));
+      var val = make('span', 'wf-props-val');
+      val.innerHTML = valueHtml;
+      row.appendChild(val);
+      return row;
+    }
+    props.appendChild(propRow('fa-palette', 'Scheme color', '<span class="wf-props-check"></span>'));
+    props.appendChild(propRow('fa-play', 'Playback rate', '100'));
+    props.appendChild(propRow('fa-image', 'Alignment', 'Cover'));
+    props.appendChild(propRow('fa-arrows-alt-h', 'Flip', '<span class="wf-props-check"></span>'));
+    props.appendChild(propRow('fa-filter', 'Image filter', 'None'));
+    props.appendChild(propRow('fa-palette', 'Show color options', '<span class="wf-props-check"></span>'));
+    panel.appendChild(props);
 
     host.appendChild(panel);
     panelEl = panel;
     ui = {
       panel: panel, empty: empty, media: media, poster: poster,
-      sourceBadge: sourceBadge, typeBadge: typeBadge, title: title,
-      titleRow: titleRow, closeBtn: closeBtn, meta: meta, line: line
+      info: info, title: title, titleRow: titleRow, typeText: typeText,
+      meta: meta, actions: actions, installBtn: installBtn, useBtn: useBtn,
+      line: line, props: props
     };
     showPanelEmpty();
     return panel;
@@ -906,11 +959,11 @@
     if (!panelEl || !ui.empty) return;
     ui.empty.hidden = false;
     ui.media.hidden = true;
-    ui.titleRow.hidden = true;
-    ui.meta.hidden = true;
+    if (ui.info) ui.info.hidden = true;
+    ui.actions.hidden = true;
+    if (ui.props) ui.props.hidden = true;
     ui.line.hidden = true;
     ui.poster.removeAttribute('src');
-    ui.media.style.backgroundImage = '';
     ui.media.classList.remove('wf-noimg');
     ui.line.textContent = '';
   }
@@ -919,8 +972,9 @@
     if (!panelEl || !ui.empty) return;
     ui.empty.hidden = true;
     ui.media.hidden = false;
-    ui.titleRow.hidden = false;
-    ui.meta.hidden = false;
+    if (ui.info) ui.info.hidden = false;
+    ui.actions.hidden = false;
+    if (ui.props) ui.props.hidden = false;
     ui.line.hidden = false;
   }
 
@@ -929,14 +983,20 @@
     if (!ensurePreviewPanel()) return;
 
     var selected = qa('.wf-card.wf-selected', grid);
-    for (var i = 0; i < selected.length; i++) selected[i].classList.remove('wf-selected');
-    if (card) card.classList.add('wf-selected');
+    for (var i = 0; i < selected.length; i++) { selected[i].classList.remove('wf-selected'); selected[i].classList.remove('selected'); }
+    if (card) { card.classList.add('wf-selected'); card.classList.add('selected'); }
 
+    var existing = state.installed[item.page];
     var d = {
       item: item,
       card: card,
       kind: item.source === 'desktophut' ? 'scene' : 'video',
       preview: '',
+      quality: item.source === 'desktophut' ? 'scene' : '2160p',
+      installedPath: existing && existing.path ? existing.path : '',
+      installedType: existing && existing.type ? existing.type : '',
+      busy: false,
+      applied: false,
       req: 0
     };
     state.drawer = d;
@@ -944,14 +1004,13 @@
     showPanelDetails();
     ui.title.textContent = item.title || 'Untitled wallpaper';
     ui.meta.textContent = SOURCE_LABEL[item.source] || item.source || '';
-    ui.sourceBadge.textContent = SOURCE_LABEL[item.source] || item.source || '';
-    ui.typeBadge.textContent = d.kind === 'scene' ? 'SCENE' : 'VIDEO';
+    ui.typeText.textContent = d.kind === 'scene' ? 'Scene' : 'Video';
     ui.line.textContent = '';
+    syncDetailButtons(d);
 
     var thumb = thumbUrl(item.thumb);
     if (thumb) {
       ui.poster.src = thumb;
-      ui.media.style.backgroundImage = 'url(' + thumb + ')';
       ui.media.classList.remove('wf-noimg');
     } else {
       ui.poster.removeAttribute('src');
@@ -966,12 +1025,11 @@
     function applyPreview(data) {
       if (state.drawer !== d) return;
       d.kind = data.kind || d.kind;
-      if (ui.typeBadge) ui.typeBadge.textContent = d.kind === 'scene' ? 'SCENE' : 'VIDEO';
+      if (ui.typeText) ui.typeText.textContent = d.kind === 'scene' ? 'Scene' : 'Video';
       if (data.preview) d.preview = data.preview;
       if (data.poster && !d.item.thumb) {
         var posterUrl = thumbUrl(data.poster);
         ui.poster.src = posterUrl;
-        ui.media.style.backgroundImage = 'url(' + posterUrl + ')';
         ui.media.classList.remove('wf-noimg');
       }
       if (data.warning) ui.line.textContent = data.warning;
@@ -997,7 +1055,7 @@
     var card = state.drawer && state.drawer.card;
     state.drawer = null;
     var selected = qa('.wf-card.wf-selected', grid);
-    for (var i = 0; i < selected.length; i++) selected[i].classList.remove('wf-selected');
+    for (var i = 0; i < selected.length; i++) { selected[i].classList.remove('wf-selected'); selected[i].classList.remove('selected'); }
     if (panelEl) showPanelEmpty();
     if (card && card.focus) {
       try { card.focus(); } catch (e) { }
@@ -1043,6 +1101,83 @@
     }
   }
 
+  function syncDetailButtons(d) {
+    if (!ui.installBtn || !ui.useBtn) return;
+    var installed = !!(d && d.installedPath);
+    ui.installBtn.textContent = installed ? 'Reinstall' : 'Install';
+    ui.installBtn.disabled = !!(d && d.busy);
+    ui.useBtn.disabled = !installed || !!(d && d.busy);
+    ui.useBtn.textContent = d && d.applied ? 'Applied' : 'Use wallpaper';
+  }
+
+  function installCurrent() {
+    var d = state.drawer;
+    if (!d || d.busy) return;
+    d.busy = true;
+    d.applied = false;
+    syncDetailButtons(d);
+    ui.line.textContent = 'Downloading into myprojects...';
+    api('/api/download', { method: 'POST', body: JSON.stringify({ source: d.item.source, page: d.item.page, title: d.item.title, thumb: d.item.thumb, quality: d.quality }) })
+      .then(function (data) {
+        if (state.drawer !== d) return;
+        d.busy = false;
+        if (!data || !data.ok) { syncDetailButtons(d); ui.line.textContent = 'Install failed.'; return; }
+        if (data.entry) state.installed[d.item.page] = data.entry;
+        else state.installed[d.item.page] = { page: d.item.page, source: d.item.source, title: d.item.title, path: data.path, folder: data.folder, type: data.type, thumb: d.item.thumb };
+        d.installedPath = data.path || (data.entry && data.entry.path) || '';
+        d.installedType = data.type || d.kind;
+        syncDetailButtons(d);
+        ui.line.textContent = (data.existing ? 'Already installed' : 'Installed') + ' - ' + d.installedType + ' - ' + data.mb + ' MB';
+      })
+      .catch(function (err) {
+        if (state.drawer !== d) return;
+        d.busy = false;
+        syncDetailButtons(d);
+        ui.line.textContent = 'Install failed: ' + err.message;
+        log('install failed', err.message);
+      });
+  }
+
+  function useCurrent() {
+    var d = state.drawer;
+    if (!d || d.busy || !d.installedPath) return;
+    d.busy = true;
+    syncDetailButtons(d);
+    api('/api/use', { method: 'POST', body: JSON.stringify({ path: d.installedPath }) })
+      .then(function (data) {
+        if (state.drawer !== d) return;
+        d.busy = false;
+        if (data && data.ok && data.applied) { d.applied = true; syncDetailButtons(d); ui.line.textContent = 'Applied to your desktop.'; }
+        else { syncDetailButtons(d); ui.line.textContent = 'Apply failed.'; }
+      })
+      .catch(function (err) {
+        if (state.drawer !== d) return;
+        d.busy = false;
+        syncDetailButtons(d);
+        ui.line.textContent = 'Apply failed: ' + err.message;
+        log('use failed', err.message);
+      });
+  }
+
+  function hydrateLibrary() {
+    api('/api/library')
+      .then(function (data) {
+        var map = {};
+        var entries = (data && data.entries) || [];
+        for (var i = 0; i < entries.length; i++) {
+          if (entries[i] && entries[i].page) map[entries[i].page] = entries[i];
+        }
+        state.installed = map;
+        var d = state.drawer;
+        if (d) {
+          var entry = map[d.item.page];
+          d.installedPath = entry ? entry.path : '';
+          d.installedType = entry ? entry.type : '';
+          syncDetailButtons(d);
+        }
+      })
+      .catch(function (err) { log('library failed', err.message); });
+  }
   function enterFreeMode(tab) {
     if (state.active) return;
 
@@ -1110,6 +1245,7 @@
       loadTrending(false);
     }
 
+    hydrateLibrary();
     log('free discover opened');
   }
 

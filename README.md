@@ -46,9 +46,13 @@ page 2+ comes from DesktopHut, since MotionBGS search has no pagination). The lo
 2. Restart Wallpaper Engine, then click **Discover**.
 3. Type in the native search box to search the free sites.
 
-Installing and applying wallpapers from the detail panel is the next phase; until then, the
-standalone wallpaper-finder page offers the full **Install** → `projects\myprojects` → **Use**
-flow.
+The native detail panel also has **Install** and **Use wallpaper** buttons in the same place as
+native. **Install** downloads the wallpaper into `projects\myprojects` (a video file, or an
+extracted scene project for DesktopHut scenes) and the button flips to **Reinstall**; **Use
+wallpaper** applies it to your desktop. These two buttons need the local helper running
+(`serve.ps1`, started by `start.cmd`) — it is the only part that cannot run inside the page.
+Browsing, searching, and paging work without it. The Properties rows under the buttons mirror
+the native panel and are visual only.
 
 The native **Mobile / Displays / Settings** row and the three source tabs stay visible, and
 switching back to **Installed** or **Workshop** restores the original native layout exactly.
