@@ -383,7 +383,8 @@
       '#wf-preview-panel .wf-use:hover:not(:disabled){background:#2d4d63}',
       '#wf-preview-panel .wf-detail-btn:disabled{opacity:.45;cursor:default}',
       '#wf-preview-panel .wf-props{margin-top:20px}',
-      '#wf-preview-panel .wf-props.is-disabled{opacity:.45;pointer-events:none}',
+      '#wf-preview-panel .wf-props{pointer-events:none}',
+      '#wf-preview-panel .wf-props.is-disabled{opacity:.45}',
       '#wf-preview-panel .wf-props-head{display:flex;align-items:center;gap:10px;margin-bottom:6px}',
       '#wf-preview-panel .wf-props-title{font-size:14px;color:#fff}',
       '#wf-preview-panel .wf-props-rule{flex:1 1 auto;height:1px;background:#33566b}',
@@ -406,7 +407,7 @@
       '#wf-preview-panel .wf-panel-media.wf-noimg .wf-panel-fallback{display:block}',
       '#wf-preview-panel .wf-type-text{font-size:14px;color:rgba(255,255,255,.85)}',
       '#wf-preview-panel h2{margin:0;font-size:17px;font-weight:400;line-height:1.3;color:#fff;overflow-wrap:anywhere}',
-      '#wf-preview-panel .wf-meta{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center;font-size:12px;color:rgba(232,241,246,.62);text-align:center}',
+      '#wf-preview-panel .wf-meta{display:none;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center;font-size:12px;color:rgba(232,241,246,.62);text-align:center}',
       '#wf-preview-panel .wf-q:hover{border-color:#6ea0b9;color:#fff}',
       '#wf-preview-panel .wf-q.is-on{background:#4f88a5;border-color:#6ea0b9;color:#fff}',
       '#wf-preview-panel .wf-q:focus-visible{outline:2px solid #8fc7df;outline-offset:2px}',
@@ -585,7 +586,7 @@
       });
       if (state.sortDesc) items.reverse();
     }
-    else if (!state.sortDesc) {
+    else if (label && !state.sortDesc) {
       items.reverse();
     }
     return items;
@@ -1004,7 +1005,11 @@
     ui.media.hidden = false;
     if (ui.info) ui.info.hidden = false;
     ui.actions.hidden = false;
-    if (ui.props) ui.props.hidden = false;
+    if (ui.props) {
+      var drawerInstalled = !!(state.drawer && state.drawer.installedPath);
+      ui.props.hidden = !drawerInstalled;
+      ui.props.classList.toggle('is-disabled', !drawerInstalled);
+    }
     ui.line.hidden = false;
   }
 
@@ -1139,6 +1144,10 @@
     ui.installBtn.disabled = !!(d && d.busy);
     ui.useBtn.disabled = !installed || !!(d && d.busy);
     ui.useBtn.textContent = d && d.applied ? 'Applied' : 'Use wallpaper';
+    if (ui.props) {
+      ui.props.hidden = !installed;
+      ui.props.classList.toggle('is-disabled', !installed);
+    }
   }
 
   function installCurrent() {
@@ -1279,6 +1288,7 @@
       loadTrending(false);
     }
 
+    syncSortFromUi();
     hydrateLibrary();
     log('free discover opened');
   }
