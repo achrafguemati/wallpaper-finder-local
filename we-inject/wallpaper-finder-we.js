@@ -505,6 +505,14 @@
       'body.wf-free-mode #wf-preview-panel{margin-top:-32px;height:calc(100% + 32px)}',
       'body.wf-free-mode .browseWallpaperPagination{position:relative!important;z-index:6;margin-top:6px!important}',
 
+      /* generated Installed covers are 16:9: fill the native square card and
+         the detail preview instead of letterboxing them. Native scene cards
+         keep their own square artwork. */
+      '.browseWallpaperImage[style*="/api/cover"]{background-size:cover!important;background-position:center!important;background-repeat:no-repeat!important}',
+      '.browseWallpaperImage[style*="/api/cover"]:hover{background-size:auto 120%!important}',
+      '.browseWallpaperDetailView .previewContainer>div{height:100%}',
+      '.browseWallpaperDetailView .previewImage[src*="/api/cover"]{object-fit:cover!important;width:100%!important;height:100%!important;display:block}',
+
       /* native shell: our grid sits directly in the native grid view,
          pagination lives in the native footer, preview in the native
          detail view. No custom layout furniture. */
@@ -540,6 +548,7 @@
       '#wf-free-grid > .wf-card{min-width:0;max-width:none;margin:0}',
       '#wf-free-grid > .wf-card{aspect-ratio:1/1;cursor:pointer}',
       '#wf-free-grid > .wf-card{background-size:cover!important;background-position:center!important;background-repeat:no-repeat!important}',
+      '#wf-free-grid > .wf-card:hover{background-size:auto 120%!important}',
       '#wf-free-grid > .wf-card.wf-noimg{background-color:#162a3a}',
       '#wf-free-grid > .wf-card .wf-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
       '#wf-free-grid > .wf-card:focus-visible{outline:2px solid #6ea0b9;outline-offset:-2px}',

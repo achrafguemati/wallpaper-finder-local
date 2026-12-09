@@ -268,8 +268,7 @@ function Get-Library {
         }
         catch { }
         if ($null -ne $mb) { $entry | Add-Member -NotePropertyName mb -NotePropertyValue $mb -Force }
-        if ([string]$entry.type -ne 'scene' -and $entryPath -match '\.(mp4|webm|mov)$' -and
-            [string]::IsNullOrWhiteSpace([string]$entry.thumb)) {
+        if ([string]$entry.type -ne 'scene' -and $entryPath -match '\.(mp4|webm|mov)$') {
             $entry | Add-Member -NotePropertyName thumb -NotePropertyValue (Get-CoverUrl $entryPath) -Force
         }
         $entry
