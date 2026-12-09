@@ -40,6 +40,10 @@
     ignoreInput: false,
     legacyMode: false,
     searchFocused: false,
+    webmAllowed: true,
+    webmFailStreak: 0,
+    webmFailed: {},
+    videoUrl: '',
     forcePending: false,
     enteredAt: 0,
     exitedAt: 0,
@@ -47,7 +51,8 @@
   };
 
   var CHUNK_SIZE = 100;
-  var VIDEO_PREVIEW = false;
+  var WEBM_STALL_MS = 6000;
+  var webmTimer = 0;
 
   var styleEl = null;
   var grid = null;
@@ -1264,13 +1269,28 @@
     video.setAttribute('muted', '');
     video.setAttribute('playsinline', '');
     video.setAttribute('preload', 'metadata');
+    video.addEventListener('loadedmetadata', function () {
+      if (!state.videoUrl) return;
+      if (video.readyState >= 1) {
+        state.webmFailStreak = 0;
+        log('webm preview ready');
+      }
+    });
     video.addEventListener('playing', function () {
+      if (!state.videoUrl) return;
       video.classList.add('is-on');
-      log('video playing');
+      state.webmFailStreak = 0;
+      clearWebmTimer();
+      log('webm preview playing');
+    });
+    video.addEventListener('stalled', function () {
+      if (state.videoUrl) log('webm preview stalled');
     });
     video.addEventListener('error', function () {
+      var failed = state.videoUrl;
+      if (!failed) return;
       video.classList.remove('is-on');
-      log('video error');
+      failWebmPreview(failed, 'error');
     });
     mediaInner.appendChild(video);
     media.appendChild(mediaInner);
@@ -1509,8 +1529,7 @@
         d.meta.quality = data.qualities[0].label || data.qualities[0].value;
       }
       if (data.preview) d.preview = data.preview;
-      if (VIDEO_PREVIEW && d.preview) setVideoSource(d.preview);
-      else stopVideo();
+      maybePlayPreview(d);
       if (data.poster) {
         var posterUrl = thumbUrl(data.poster);
         if (ui.poster.getAttribute('src') !== posterUrl) setPoster(posterUrl);
@@ -1526,6 +1545,7 @@
 
     function previewFailed() {
       if (state.drawer !== d) return;
+      stopVideo();
       setPanelLine('Preview unavailable.', 'error');
     }
 
@@ -1540,30 +1560,87 @@
       });
   }
 
+  function clearWebmTimer() {
+    if (webmTimer) {
+      clearTimeout(webmTimer);
+      webmTimer = 0;
+    }
+  }
+
+  function failWebmPreview(url, reason) {
+    if (!url || state.videoUrl !== url || state.webmFailed[url]) return;
+    state.webmFailed[url] = true;
+    state.webmFailStreak += 1;
+    if (state.webmFailStreak >= 3 && state.webmAllowed) {
+      state.webmAllowed = false;
+      log('webm previews disabled for this session after 3 failures');
+    }
+    log('webm preview failed', reason, url);
+    stopVideo();
+  }
+
+  function startWebmTimer(url) {
+    clearWebmTimer();
+    webmTimer = setTimeout(function () {
+      webmTimer = 0;
+      if (state.videoUrl !== url) return;
+      var video = ui.video;
+      if (!video) return;
+      if (video.classList.contains('is-on')) {
+        state.webmFailStreak = 0;
+        return;
+      }
+      failWebmPreview(url, 'timeout');
+    }, WEBM_STALL_MS);
+  }
+
+  function maybePlayPreview(d) {
+    if (!d || !d.preview || !/\.webm(?:[?#]|$)/i.test(d.preview)) {
+      stopVideo();
+      return;
+    }
+    if (!state.webmAllowed || state.webmFailed[d.preview]) {
+      stopVideo();
+      return;
+    }
+    setVideoSource(d.preview);
+  }
+
   function setVideoSource(url) {
     var video = ui.video;
     if (!video) return;
     if (!url) { stopVideo(); return; }
     try { video.muted = true; } catch (e) { }
-    if (video.getAttribute('data-src') === url) {
+    if (state.videoUrl === url && video.getAttribute('data-src') === url) {
       try {
         var same = video.play();
         if (same && same.catch) same.catch(function () { });
       } catch (e) { }
+      startWebmTimer(url);
       return;
     }
+    stopVideo();
+    state.videoUrl = url;
     video.setAttribute('data-src', url);
     video.classList.remove('is-on');
     video.src = url;
+    startWebmTimer(url);
     try {
       var playing = video.play();
-      if (playing && playing.catch) playing.catch(function (err) { log('video play failed', err && err.message); });
+      if (playing && playing.catch) {
+        playing.catch(function (err) {
+          if (state.videoUrl !== url) return;
+          if (err && err.name === 'NotSupportedError') failWebmPreview(url, 'unsupported');
+        });
+      }
     } catch (e) {
-      log('video play failed', e.message);
+      failWebmPreview(url, e.message);
     }
   }
 
   function stopVideo() {
+    clearWebmTimer();
+    state.videoUrl = '';
     var video = ui.video;
     if (!video) return;
     video.classList.remove('is-on');
