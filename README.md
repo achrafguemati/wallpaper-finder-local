@@ -28,29 +28,30 @@ Discover feeds are cached for 10 minutes; `refresh` bypasses the cache.
 
 ## Wallpaper Engine Discover
 
-The same free feed can appear inside Wallpaper Engine's own **Discover** tab, using WE's native
-tabs, search box, sort control and wallpaper cards. No Steam account is needed.
+The free feed appears inside Wallpaper Engine's own **Discover** tab with the native design
+unchanged — same tabs, search box, Filter results button, sort control, cards, detail panel,
+footer page numbers, and Playlist row, all in exactly the same places as the native **Installed**
+page. Only the data source changes: instead of the Steam Workshop feed (which needs Steam),
+Discover loads free wallpaper APIs (MotionBGS + DesktopHut). No Steam account is needed, and
+this unlocks Discover on editions where the Workshop feed does not work.
 
-The free feed uses the same layout as the native **Installed** page: a card grid on the left with
-numbered pagination underneath, a persistent preview panel on the right (poster, title, source,
-type, quality pills, **Install**, **Use**, and a link to the source page), and a shelf along the
-bottom with the wallpapers you have installed from free sources — click a shelf tile to preview
-it, or **Use** to apply it straight from the shelf. The first card is selected automatically when
-the feed loads or changes page; the panel's `×` clears the selection. Page 2+ of Trending and of
-each topic feed the next batch of cards without repeating earlier pages; search results paginate
-the same way (page 2+ comes from DesktopHut, since MotionBGS search has no pagination).
+Browsing needs **no server**: the patch fetches the free sites directly from inside Wallpaper
+Engine. Click a card to preview it in the native detail panel (poster, title, source/type); the
+first card is selected automatically, and the panel's `×` clears the selection. Page numbers in
+the native footer paginate Trending and search results without repeating earlier pages (search
+page 2+ comes from DesktopHut, since MotionBGS search has no pagination). The local helper
+(`serve.ps1`) is only a fallback if direct fetching ever fails on your Wallpaper Engine build.
 
-1. Leave `serve.ps1` running.
-2. Run **`we-inject\install.cmd`**.
-3. Restart Wallpaper Engine, then click **Discover**.
-4. Type in the native search box. Click a card to preview it in the panel: choose a quality,
-   **Install** it into `projects\myprojects`, then **Use wallpaper** to apply it. Installed cards
-   keep the native save icon and a quick **USE** button.
+1. Run **`we-inject\install.cmd`**.
+2. Restart Wallpaper Engine, then click **Discover**.
+3. Type in the native search box to search the free sites.
 
-The native **Mobile / Displays / Settings** row and the three source tabs stay visible in the
-free feed, and switching back to **Installed** or **Workshop** restores the original native
-layout. The **Reload** button next to the search box rescans `myprojects` in the native Installed
-tab; applying a wallpaper with **Use** does not need it.
+Installing and applying wallpapers from the detail panel is the next phase; until then, the
+standalone wallpaper-finder page offers the full **Install** → `projects\myprojects` → **Use**
+flow.
+
+The native **Mobile / Displays / Settings** row and the three source tabs stay visible, and
+switching back to **Installed** or **Workshop** restores the original native layout exactly.
 
 To remove it, run **`we-inject\uninstall.cmd`** and restart Wallpaper Engine. The installer backs
 up `ui\dist\index.html` and only adds `scripts\wallpaper-finder-we.js`; Wallpaper Engine updates
