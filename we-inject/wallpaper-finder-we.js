@@ -320,17 +320,18 @@
       'body.wf-free-mode #WallpaperBrowseInner1,',
       'body.wf-free-mode .browseWallpaperGridView > wallpaper-thumbnail,',
       'body.wf-free-mode .emptyGrid,',
-      'body.wf-free-mode .browseWallpaperGridPlaylistParent,',
-      'body.wf-free-mode .browseWallpaperPagination,',
       'body.wf-free-mode .browseFolderNavigation,',
       'body.wf-free-mode .browseWallpaperFilter,',
-      'body.wf-free-mode .browseWallpaperSearchContainer .filterBtn',
       '{display:none!important}',
+      'body.wf-free-mode .browseWallpaperSearchContainerSort{position:relative;z-index:40}',
+      'body.wf-free-mode .browseWallpaperSearchContainer{padding-right:312px!important}',
+      'body.wf-free-mode .browseWallpaperPagination.wf-has-our-pagination > *:not(#wf-free-pagination){display:none!important}',
+      'body.wf-free-mode .browseWallpaperGridView .browseWallpaperImage:not(.wf-card){display:none!important}',
 
       /* native shell: our grid sits directly in the native grid view,
          pagination lives in the native footer, preview in the native
          detail view. No custom layout furniture. */
-      '#wf-free-grid{width:100%;display:grid!important;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;align-content:start;align-items:start;padding:1px}',
+      '#wf-free-grid{width:100%;display:grid!important;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:8px;align-content:start;align-items:start;padding:1px}',
       '#wf-free-pagination{display:none;align-items:center;gap:4px}',
       'body.wf-free-mode #wf-free-pagination{display:inline-flex}',
       '#wf-free-pagination .wf-page-btn{min-width:28px;height:28px;padding:0 8px;border:1px solid #33566b;background:#0a141b;color:#cfe3ee;font-size:12px;line-height:1;cursor:pointer;border-radius:0}',
@@ -406,7 +407,6 @@
       '@media (max-width:1100px){',
       'body.wf-free-mode .browseWallpaperSourceContainer,body.wf-free-mode .browseWallpaperSearchContainer{max-width:100%!important;overflow:hidden!important}',
       'body.wf-free-mode .browseWallpaperSearchContainerSearchField{width:180px!important;flex:0 0 180px!important}',
-      'body.wf-free-mode .browseWallpaperSearchContainerSort>droplist{width:140px!important}',
       'body.wf-free-mode .browseWallpaperSearchContainerSort>droplist .dropdown-toggle{overflow:hidden;text-overflow:ellipsis}',
       'body.wf-free-mode .browseWallpaperBrowseContainerLeft,body.wf-free-mode .browseWallpaperBrowseContainerLeftTop,body.wf-free-mode .browseWallpaperGridParent,body.wf-free-mode .browseWallpaperGridAndNavigationView,body.wf-free-mode .browseWallpaperGridView{min-width:0!important;max-width:100%!important;overflow:hidden!important}',
       '}'
@@ -465,8 +465,9 @@
   function ensurePaginationHost() {
     var host = document.getElementById('wf-free-pagination');
     if (host && document.documentElement.contains(host)) return host;
-    var controls = q('.browseWallpaperFooterControls') || q('.browseWallpaperFooter');
+    var controls = q('.browseWallpaperPagination') || q('.browseWallpaperFooterControls') || q('.browseWallpaperFooter');
     if (!controls) return null;
+    if (controls.classList.contains('browseWallpaperPagination')) controls.classList.add('wf-has-our-pagination');
     host = make('span');
     host.id = 'wf-free-pagination';
     controls.appendChild(host);
@@ -1095,7 +1096,6 @@
     var input = q('#browseSearchFilterText');
     if (input) {
       if (state.placeholder == null) state.placeholder = input.getAttribute('placeholder') || '';
-      input.setAttribute('placeholder', 'Search free wallpapers...');
       setInputValue(input, '');
     }
 
@@ -1175,6 +1175,15 @@
       if (target.closest('.browserSourceGroupButton') || target.closest('droplist')) exitFreeMode();
     }
 
+    if (state.active && target.closest('.filterBtn')) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+      var filterInput = q('#browseSearchFilterText');
+      if (filterInput) filterInput.focus();
+      return;
+    }
+
     if (state.active && (target.closest('.browseWallpaperSearchContainerSort') || target.closest('.dropdown-menu'))) {
       setTimeout(syncSortFromUi, 150);
     }
@@ -1208,6 +1217,7 @@
 
     if (!state.active) return;
 
+    // test hooks removed
     if (event.key === 'Escape') {
       event.preventDefault();
       if (event.stopImmediatePropagation) event.stopImmediatePropagation();
