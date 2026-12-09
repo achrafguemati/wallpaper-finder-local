@@ -44,6 +44,7 @@
     webmFailStreak: 0,
     webmFailed: {},
     videoUrl: '',
+    lastAction: null,
     forcePending: false,
     enteredAt: 0,
     exitedAt: 0,
@@ -84,22 +85,88 @@
 
   // ---------------------------------------------------------------- local API
 
+  function apiError(message, code) {
+    var err = new Error(message);
+    if (code) err.code = code;
+    return err;
+  }
+
+  // Read-only GETs get one quiet retry; installs/applies never retry on their
+  // own because a download might already have reached the helper.
   function api(path, opts) {
     opts = opts || {};
+    var method = opts.method || 'GET';
+    var requestUrl = API + path;
+    // /api/search is a read-only POST, so it is safe to retry once as well.
+    var readOnly = method === 'GET' || path.indexOf('/api/search') === 0;
+    var maxAttempts = readOnly ? 2 : 1;
     return new Promise(function (resolve, reject) {
+      function send(attempt) {
+        var xhr = new XMLHttpRequest();
+        var settled = false;
+        function fail(err, retryable) {
+          if (settled) return;
+          settled = true;
+          if (retryable && attempt + 1 < maxAttempts) {
+            setTimeout(function () { send(attempt + 1); }, 1500);
+            return;
+          }
+          reject(err);
+        }
+        xhr.open(method, requestUrl, true);
+        if (method === 'POST') xhr.setRequestHeader('Content-Type', 'application/json');
+        xhr.onreadystatechange = function () {
+          if (xhr.readyState !== 4 || settled) return;
+          var data = {};
+          try { data = xhr.responseText ? JSON.parse(xhr.responseText) : {}; } catch (e) { }
+          if (xhr.status >= 200 && xhr.status < 300 && data.ok !== false) {
+            settled = true;
+            resolve(data);
+            return;
+          }
+          if (xhr.status === 0) {
+            fail(apiError('Helper offline', 'offline'), true);
+            return;
+          }
+          fail(apiError(data.error || ('Request failed (' + xhr.status + ')'), 'http'), xhr.status >= 500);
+        };
+        xhr.onerror = function () { fail(apiError('Helper offline', 'offline'), true); };
+        xhr.ontimeout = function () { fail(apiError('Helper offline', 'offline'), true); };
+        xhr.send(opts.body || null);
+      }
+      send(0);
+    });
+  }
+
+  var helperState = { at: 0, ok: false };
+  function checkHelper(force) {
+    var now = Date.now();
+    if (!force && now - helperState.at < 15000) return Promise.resolve(helperState.ok);
+    return new Promise(function (resolve) {
       var xhr = new XMLHttpRequest();
-      var method = opts.method || 'GET';
-      xhr.open(method, API + path, true);
-      if (method === 'POST') xhr.setRequestHeader('Content-Type', 'application/json');
+      var done = false;
+      function finish(ok) {
+        if (done) return;
+        done = true;
+        helperState = { at: Date.now(), ok: !!ok };
+        resolve(!!ok);
+      }
+      xhr.open('GET', API + '/api/status', true);
+      xhr.timeout = 3000;
       xhr.onreadystatechange = function () {
         if (xhr.readyState !== 4) return;
-        var data = {};
-        try { data = xhr.responseText ? JSON.parse(xhr.responseText) : {}; } catch (e) { }
-        if (xhr.status >= 200 && xhr.status < 300 && data.ok !== false) resolve(data);
-        else reject(new Error(data.error || ('Request failed (' + xhr.status + ')')));
+        var ok = false;
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            var data = JSON.parse(xhr.responseText || '{}');
+            ok = data.ok !== false;
+          } catch (e) { ok = true; }
+        }
+        finish(ok);
       };
-      xhr.onerror = function () { reject(new Error('Cannot reach the local helper. Run setup.cmd once, then retry.')); };
-      xhr.send(opts.body || null);
+      xhr.onerror = function () { finish(false); };
+      xhr.ontimeout = function () { finish(false); };
+      try { xhr.send(); } catch (e) { finish(false); }
     });
   }
 
@@ -1040,7 +1107,7 @@
       .catch(function (err) {
         if (request !== state.req || !state.active) return;
         state.loading = false;
-        setStatus('The free wallpaper service is offline. Run setup.cmd once, then retry.', 'error', function () {
+        setStatus('The free wallpaper service is offline. Start the helper with start.cmd, then Retry.', 'error', function () {
           loadDiscoverPage(topic, page, true);
         });
         renderPagination();
@@ -1399,6 +1466,10 @@
     retry.addEventListener('click', function (ev) {
       ev.preventDefault();
       ev.stopPropagation();
+      if (state.lastAction) {
+        runGuarded(state.lastAction, true);
+        return;
+      }
       if (state.drawer) loadPreview(state.drawer);
     });
     panel.appendChild(retry);
@@ -1498,6 +1569,7 @@
       req: 0
     };
     state.drawer = d;
+    state.lastAction = null;
 
     stopVideo();
     showPanelDetails();
@@ -1918,12 +1990,54 @@
     }
   }
 
+  function reportActionFailure(d, prefix, err) {
+    if (!d || state.drawer !== d) return;
+    d.busy = false;
+    syncDetailButtons(d);
+    var msg = String((err && err.message) || '');
+    if (err && err.code === 'offline') {
+      setPanelLine('Helper offline \u2014 start it with start.cmd, then Retry.', 'error');
+    } else {
+      setPanelLine(prefix + (msg ? ': ' + msg : '.'), 'error');
+    }
+    if (ui.retry) ui.retry.hidden = false;
+    log(prefix.toLowerCase(), msg);
+  }
+
+  function runGuarded(action, forceCheck) {
+    var d = state.drawer;
+    if (!d || d.busy) return;
+    state.lastAction = action;
+    d.busy = true;
+    syncDetailButtons(d);
+    if (ui.retry) ui.retry.hidden = true;
+    setPanelLine('Checking helper...');
+    checkHelper(!!forceCheck).then(function (ok) {
+      if (state.drawer !== d) { d.busy = false; return; }
+      if (!ok) {
+        d.busy = false;
+        syncDetailButtons(d);
+        setPanelLine('Helper offline \u2014 start it with start.cmd, then Retry.', 'error');
+        if (ui.retry) ui.retry.hidden = false;
+        return;
+      }
+      d.busy = false;
+      action();
+    });
+  }
+
   function installCurrent() {
     var d = state.drawer;
+    if (!d || d.busy) return;
+    runGuarded(function () { performInstall(d); });
+  }
+
+  function performInstall(d) {
     if (!d || d.busy) return;
     d.busy = true;
     d.applied = false;
     syncDetailButtons(d);
+    if (ui.retry) ui.retry.hidden = true;
     setPanelLine('Downloading into myprojects...');
     api('/api/download', { method: 'POST', body: JSON.stringify({ source: d.item.source, page: d.item.page, title: d.item.title, thumb: d.item.thumb, quality: d.quality }) })
       .then(function (data) {
@@ -1932,8 +2046,10 @@
         if (!data || !data.ok) {
           syncDetailButtons(d);
           setPanelLine('Install failed' + (data && data.error ? ': ' + data.error : '.'), 'error');
+          if (ui.retry) ui.retry.hidden = false;
           return;
         }
+        state.lastAction = null;
         if (data.entry) state.installed[d.item.page] = data.entry;
         else state.installed[d.item.page] = { page: d.item.page, source: d.item.source, title: d.item.title, path: data.path, folder: data.folder, type: data.type, thumb: d.item.thumb };
         d.installedPath = data.path || (data.entry && data.entry.path) || '';
@@ -1948,32 +2064,40 @@
         setPanelLine(parts.join(' \u00b7 '), 'ok');
       })
       .catch(function (err) {
-        if (state.drawer !== d) return;
-        d.busy = false;
-        syncDetailButtons(d);
-        setPanelLine('Install failed: ' + err.message, 'error');
-        log('install failed', err.message);
+        reportActionFailure(d, 'Install failed', err);
       });
   }
 
   function useCurrent() {
     var d = state.drawer;
     if (!d || d.busy || !d.installedPath) return;
+    runGuarded(function () { performUse(d); });
+  }
+
+  function performUse(d) {
+    if (!d || d.busy) return;
     d.busy = true;
     syncDetailButtons(d);
+    if (ui.retry) ui.retry.hidden = true;
+    setPanelLine('Applying wallpaper...');
     api('/api/use', { method: 'POST', body: JSON.stringify({ path: d.installedPath }) })
       .then(function (data) {
         if (state.drawer !== d) return;
         d.busy = false;
-        if (data && data.ok && data.applied) { d.applied = true; syncDetailButtons(d); setPanelLine('Applied to your desktop.', 'ok'); }
-        else { syncDetailButtons(d); setPanelLine('Apply failed.', 'error'); }
+        if (data && data.ok && data.applied) {
+          state.lastAction = null;
+          d.applied = true;
+          syncDetailButtons(d);
+          setPanelLine('Applied to your desktop.', 'ok');
+        }
+        else {
+          syncDetailButtons(d);
+          setPanelLine('Apply failed.', 'error');
+          if (ui.retry) ui.retry.hidden = false;
+        }
       })
       .catch(function (err) {
-        if (state.drawer !== d) return;
-        d.busy = false;
-        syncDetailButtons(d);
-        setPanelLine('Apply failed: ' + err.message, 'error');
-        log('use failed', err.message);
+        reportActionFailure(d, 'Apply failed', err);
       });
   }
 

@@ -110,6 +110,26 @@ function Get-Library {
     }
     $entries = @($entries | Where-Object { $_.path -and (Test-Path -LiteralPath ([string]$_.path)) })
 
+    # Add real on-disk sizes so the detail rail can show them after a reload.
+    $entries = @($entries | ForEach-Object {
+        $entry = $_
+        $mb = $null
+        try {
+            $entryPath = [string]$entry.path
+            if (Test-Path -LiteralPath $entryPath -PathType Leaf) {
+                $mb = [math]::Round((Get-Item -LiteralPath $entryPath).Length / 1MB, 1)
+            }
+            elseif (Test-Path -LiteralPath (Join-Path $entryPath 'project.json')) {
+                $sum = (Get-ChildItem -LiteralPath $entryPath -Recurse -File -ErrorAction SilentlyContinue |
+                    Measure-Object -Property Length -Sum).Sum
+                if ($sum) { $mb = [math]::Round($sum / 1MB, 1) }
+            }
+        }
+        catch { }
+        if ($null -ne $mb) { $entry | Add-Member -NotePropertyName mb -NotePropertyValue $mb -Force }
+        $entry
+    })
+
     $files = New-Object System.Collections.Generic.List[string]
     if (Test-Path -LiteralPath $MyProjects) {
         foreach ($file in @(Get-ChildItem -LiteralPath $MyProjects -File -Filter '*.mp4' -ErrorAction SilentlyContinue)) {
