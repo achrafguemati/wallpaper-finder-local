@@ -158,42 +158,43 @@
       '#wf-reload-wrap .wf-reload-btn:hover{background:#6ea0b9;color:#fff}',
       '#wf-reload-wrap .wf-reload-btn.wf-disabled{opacity:.6;pointer-events:none}',
 
-      /* native-styled preview drawer */
-      '#wf-preview-overlay{position:fixed;top:0;right:0;bottom:0;left:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(1,2,3,.78)}',
-      '#wf-preview-overlay[hidden]{display:none!important}',
-      '#wf-preview-overlay [hidden]{display:none!important}',
-      '#wf-preview-overlay .wf-drawer{position:relative;display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr);width:min(980px,calc(100vw - 48px));max-height:calc(100vh - 48px);background:#101c26;border:1px solid #6ea0b9;box-shadow:0 26px 70px rgba(0,0,0,.65);color:#e8f1f6;overflow:hidden}',
-      '#wf-preview-overlay .wf-media{position:relative;min-height:260px;background-color:#010203;background-position:center;background-size:cover;background-repeat:no-repeat;overflow:hidden}',
-      '#wf-preview-overlay .wf-media::before{content:"";position:absolute;top:0;right:0;bottom:0;left:0;background:rgba(1,2,3,.62);z-index:1;pointer-events:none}',
-      '#wf-preview-overlay .wf-poster{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:contain;background:transparent;z-index:2}',
-      '#wf-preview-overlay .wf-fallback{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:42px;color:rgba(255,255,255,.18);z-index:2;display:none}',
-      '#wf-preview-overlay .wf-media.wf-noimg .wf-fallback{display:block}',
-      '#wf-preview-overlay .wf-badge{position:absolute;top:10px;left:10px;z-index:3;display:inline-flex;align-items:center;height:22px;padding:0 8px;background:rgba(1,2,3,.72);border:1px solid rgba(110,160,185,.75);color:#cfe6f1;font-size:11px;letter-spacing:.03em;text-transform:uppercase}',
-      '#wf-preview-overlay .wf-type{left:auto;right:10px}',
-      '#wf-preview-overlay .wf-details{display:flex;flex-direction:column;gap:10px;padding:22px;min-width:0;overflow:auto}',
-      '#wf-preview-overlay .wf-details h2{margin:0;padding-right:26px;font-size:20px;font-weight:600;line-height:1.25;color:#fff;overflow-wrap:anywhere}',
-      '#wf-preview-overlay .wf-meta{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12px;color:rgba(232,241,246,.62)}',
-      '#wf-preview-overlay .wf-field{display:flex;flex-direction:column;gap:6px;font-size:12px;color:rgba(232,241,246,.7)}',
-      '#wf-preview-overlay .wf-quality{display:flex;flex-wrap:wrap;gap:6px}',
-      '#wf-preview-overlay .wf-q{height:28px;padding:0 12px;border:1px solid #33566b;background:#0a141b;color:#cfe3ee;font-size:12px;border-radius:0;cursor:pointer}',
-      '#wf-preview-overlay .wf-q:hover{border-color:#6ea0b9;color:#fff}',
-      '#wf-preview-overlay .wf-q.is-on{background:#4f88a5;border-color:#6ea0b9;color:#fff}',
-      '#wf-preview-overlay .wf-q:focus-visible{outline:2px solid #8fc7df;outline-offset:2px}',
-      '#wf-preview-overlay .wf-line{min-height:18px;font-size:12px;line-height:1.5;color:rgba(232,241,246,.66)}',
-      '#wf-preview-overlay .wf-line.ok{color:#bfe3c8}',
-      '#wf-preview-overlay .wf-line.error{color:#f0b8b8}',
-      '#wf-preview-overlay .wf-actions{display:flex;gap:8px;margin-top:auto}',
-      '#wf-preview-overlay .wf-actions .btn{height:38px;border-radius:0;display:inline-flex;align-items:center;justify-content:center;gap:7px;font-size:13px;flex:1 1 0;min-width:0}',
-      '#wf-preview-overlay .wf-install{background:#4f88a5;border:1px solid #6ea0b9;color:#fff}',
-      '#wf-preview-overlay .wf-install:hover{background:#6ea0b9;color:#fff}',
-      '#wf-preview-overlay .wf-use{background:#223c4b;border:1px solid #4f88a5;color:#dceef7}',
-      '#wf-preview-overlay .wf-use:hover:not(:disabled){background:#2f566a;color:#fff}',
-      '#wf-preview-overlay .btn:disabled{opacity:.45;cursor:default}',
-      '#wf-preview-overlay .wf-source-link{align-self:flex-start;font-size:12px;color:#8fc3da;text-decoration:none}',
-      '#wf-preview-overlay .wf-source-link:hover{text-decoration:underline;color:#c8e8f6}',
-      '#wf-preview-overlay .wf-close{position:absolute;top:10px;right:10px;z-index:3;width:30px;height:30px;padding:0;display:flex;align-items:center;justify-content:center;background:rgba(1,2,3,.72);border:1px solid #6ea0b9;color:#fff;font-size:18px;line-height:1;border-radius:0}',
-      '#wf-preview-overlay .wf-close:hover{background:#4f88a5}',
-      'body.wf-drawer-open{overflow:hidden!important}',
+      /* native-styled persistent preview panel */
+      '#wf-preview-panel [hidden]{display:none!important}',
+      '#wf-preview-panel .wf-panel{position:relative;display:flex;flex-direction:column;gap:10px;min-height:100%}',
+      '#wf-preview-panel .wf-panel-title-row{display:flex;align-items:flex-start;gap:8px}',
+      '#wf-preview-panel .wf-panel-title-row h2{flex:1 1 auto;min-width:0}',
+      '#wf-preview-panel .wf-panel-close{flex:0 0 auto;width:26px;height:26px;padding:0;display:inline-flex;align-items:center;justify-content:center;background:#223c4b;border:1px solid #4f88a5;color:#dceef7;font-size:16px;line-height:1;border-radius:0;cursor:pointer}',
+      '#wf-preview-panel .wf-panel-close:hover{background:#4f88a5;color:#fff}',
+      '#wf-preview-panel .wf-panel-empty{flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:240px;color:rgba(232,241,246,.45);font-size:13px;text-align:center}',
+      '#wf-preview-panel .wf-panel-empty-icon{font-size:42px;color:rgba(255,255,255,.16)}',
+      '#wf-preview-panel .wf-panel-media{position:relative;flex:0 0 auto;width:100%;aspect-ratio:16/9;background-color:#010203;background-position:center;background-size:cover;background-repeat:no-repeat;border:1px solid #223c4b;overflow:hidden}',
+      '#wf-preview-panel .wf-panel-media::before{content:"";position:absolute;top:0;right:0;bottom:0;left:0;background:rgba(1,2,3,.45);z-index:1;pointer-events:none}',
+      '#wf-preview-panel .wf-poster{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:contain;background:transparent;z-index:2}',
+      '#wf-preview-panel .wf-panel-fallback{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:36px;color:rgba(255,255,255,.18);z-index:2;display:none}',
+      '#wf-preview-panel .wf-panel-media.wf-noimg .wf-panel-fallback{display:block}',
+      '#wf-preview-panel .wf-badge{position:absolute;top:8px;left:8px;z-index:3;display:inline-flex;align-items:center;height:22px;padding:0 8px;background:rgba(1,2,3,.72);border:1px solid rgba(110,160,185,.75);color:#cfe6f1;font-size:11px;letter-spacing:.03em;text-transform:uppercase}',
+      '#wf-preview-panel .wf-type{left:auto;right:8px}',
+      '#wf-preview-panel h2{margin:0;font-size:18px;font-weight:600;line-height:1.3;color:#fff;overflow-wrap:anywhere}',
+      '#wf-preview-panel .wf-meta{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12px;color:rgba(232,241,246,.62)}',
+      '#wf-preview-panel .wf-field{display:flex;flex-direction:column;gap:6px;font-size:12px;color:rgba(232,241,246,.7)}',
+      '#wf-preview-panel .wf-quality{display:flex;flex-wrap:wrap;gap:6px}',
+      '#wf-preview-panel .wf-q{height:28px;padding:0 12px;border:1px solid #33566b;background:#0a141b;color:#cfe3ee;font-size:12px;border-radius:0;cursor:pointer}',
+      '#wf-preview-panel .wf-q:hover{border-color:#6ea0b9;color:#fff}',
+      '#wf-preview-panel .wf-q.is-on{background:#4f88a5;border-color:#6ea0b9;color:#fff}',
+      '#wf-preview-panel .wf-q:focus-visible{outline:2px solid #8fc7df;outline-offset:2px}',
+      '#wf-preview-panel .wf-line{min-height:18px;font-size:12px;line-height:1.5;color:rgba(232,241,246,.66)}',
+      '#wf-preview-panel .wf-line.ok{color:#bfe3c8}',
+      '#wf-preview-panel .wf-line.error{color:#f0b8b8}',
+      '#wf-preview-panel .wf-actions{display:flex;gap:8px;margin-top:auto}',
+      '#wf-preview-panel .wf-actions .btn{height:36px;border-radius:0;display:inline-flex;align-items:center;justify-content:center;gap:7px;font-size:13px;flex:1 1 0;min-width:0}',
+      '#wf-preview-panel .wf-install{background:#4f88a5;border:1px solid #6ea0b9;color:#fff}',
+      '#wf-preview-panel .wf-install:hover{background:#6ea0b9;color:#fff}',
+      '#wf-preview-panel .wf-use{background:#223c4b;border:1px solid #4f88a5;color:#dceef7}',
+      '#wf-preview-panel .wf-use:hover:not(:disabled){background:#2f566a;color:#fff}',
+      '#wf-preview-panel .btn:disabled{opacity:.45;cursor:default}',
+      '#wf-preview-panel .wf-source-link{align-self:flex-start;font-size:12px;color:#8fc3da;text-decoration:none}',
+      '#wf-preview-panel .wf-source-link:hover{text-decoration:underline;color:#c8e8f6}',
+      '#wf-free-grid > .wf-card.wf-selected .selectBorder{border:2px solid #6ea0b9}',
 
       /* make Discover look like the selected native source tab */
       'body.wf-free-mode .browserSourceButton.sourceOverrideActive:not(.wf-discover-tab){background:#101c26!important;color:inherit!important;border-color:#6ea0b9!important;top:2px!important;padding:2px 4px 0!important;bottom:auto!important}',
@@ -218,12 +219,6 @@
       'body.wf-free-mode .browseWallpaperSearchContainerSort>droplist{width:140px!important}',
       'body.wf-free-mode .browseWallpaperSearchContainerSort>droplist .dropdown-toggle{overflow:hidden;text-overflow:ellipsis}',
       'body.wf-free-mode .browseWallpaperBrowseContainerLeft,body.wf-free-mode .browseWallpaperBrowseContainerLeftTop,body.wf-free-mode .browseWallpaperGridParent,body.wf-free-mode .browseWallpaperGridAndNavigationView,body.wf-free-mode .browseWallpaperGridView{min-width:0!important;max-width:100%!important;overflow:hidden!important}',
-      '}',
-      '@media (max-width:1000px){',
-      '#wf-preview-overlay{padding:12px}',
-      '#wf-preview-overlay .wf-drawer{display:flex;flex-direction:column;width:calc(100vw - 24px);max-height:calc(100vh - 24px);overflow:auto}',
-      '#wf-preview-overlay .wf-media{flex:none;height:46vh;max-height:320px;min-height:180px}',
-      '#wf-preview-overlay .wf-details{flex:none;padding:16px}',
       '}'
     ].join('');
     (document.head || document.documentElement).appendChild(styleEl);
@@ -424,6 +419,7 @@
       else if (/sort-down|triangle-bottom|arrow-down|chevron-down|\u25bc|\u2193/i.test(clue)) state.sortDesc = true;
     }
     render();
+    selectFirstIfNone();
   }
 
   function ensureSaveIcon(icons) {
@@ -476,11 +472,13 @@
     card.addEventListener('click', function (ev) {
       ev.preventDefault();
       ev.stopPropagation();
+      if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
       openPreview(item, card);
     });
     card.addEventListener('keydown', function (ev) {
       if (ev.key === 'Enter' || ev.key === ' ') {
         ev.preventDefault();
+        ev.stopPropagation();
         openPreview(item, card);
       }
     });
@@ -507,6 +505,20 @@
     var fragment = document.createDocumentFragment();
     items.forEach(function (item) { fragment.appendChild(makeCard(item)); });
     grid.appendChild(fragment);
+
+    if (state.drawer) {
+      var idx = items.indexOf(state.drawer.item);
+      if (idx >= 0) {
+        var card = qa('.wf-card', grid)[idx];
+        if (card) {
+          card.classList.add('wf-selected');
+          state.drawer.card = card;
+        }
+      }
+      else {
+        closePreview();
+      }
+    }
   }
 
   // ---------------------------------------------------------------- data
@@ -530,6 +542,7 @@
         state.items = items.slice();
         state.loading = false;
         render();
+        selectFirstIfNone();
         log('trending loaded', items.length);
       })
       .catch(function (err) {
@@ -553,6 +566,7 @@
         state.items = state.trending.slice();
         state.loading = false;
         render();
+        selectFirstIfNone();
       }
       else {
         loadTrending(false);
@@ -571,6 +585,7 @@
         state.items = items;
         state.loading = false;
         render();
+        selectFirstIfNone();
         log('search loaded', query, items.length);
       })
       .catch(function (err) {
@@ -583,25 +598,25 @@
 
   // ---------------------------------------------------------------- preview drawer
 
-  var drawerEl = null;
+  var panelEl = null;
   var ui = {};
 
-  function ensureDrawer() {
-    if (drawerEl && document.documentElement.contains(drawerEl)) return drawerEl;
+  function ensurePreviewPanel() {
+    var host = document.getElementById('wf-preview-panel');
+    if (!host) return null;
+    if (panelEl && host.contains(panelEl)) return panelEl;
 
-    drawerEl = make('div', 'wf-overlay');
-    drawerEl.id = 'wf-preview-overlay';
-    drawerEl.hidden = true;
-    drawerEl.setAttribute('role', 'dialog');
-    drawerEl.setAttribute('aria-modal', 'true');
-    drawerEl.setAttribute('aria-labelledby', 'wf-preview-title');
+    host.innerHTML = '';
+    panelEl = make('div', 'wf-panel');
 
-    var panel = make('div', 'wf-drawer');
+    var empty = make('div', 'wf-panel-empty');
+    empty.appendChild(make('span', 'fas fa-image wf-panel-empty-icon'));
+    empty.appendChild(make('div', '', 'Select a wallpaper to preview'));
 
-    var media = make('div', 'wf-media');
+    var media = make('div', 'wf-panel-media');
     var poster = make('img', 'wf-poster');
     poster.alt = '';
-    var fallback = make('span', 'fas fa-image wf-fallback');
+    var fallback = make('span', 'fas fa-image wf-panel-fallback');
     var sourceBadge = make('span', 'wf-badge wf-source');
     var typeBadge = make('span', 'wf-badge wf-type');
     media.appendChild(poster);
@@ -609,12 +624,16 @@
     media.appendChild(sourceBadge);
     media.appendChild(typeBadge);
 
-    var details = make('div', 'wf-details');
-    var close = make('button', 'wf-close', '\u00d7');
-    close.type = 'button';
-    close.setAttribute('aria-label', 'Close preview');
     var title = make('h2');
-    title.id = 'wf-preview-title';
+    title.id = 'wf-panel-title';
+    var titleRow = make('div', 'wf-panel-title-row');
+    var closeBtn = make('button', 'wf-panel-close', '\u00d7');
+    closeBtn.type = 'button';
+    closeBtn.title = 'Close preview';
+    closeBtn.setAttribute('aria-label', 'Close preview');
+    closeBtn.addEventListener('click', closePreview);
+    titleRow.appendChild(title);
+    titleRow.appendChild(closeBtn);
     var meta = make('div', 'wf-meta');
     var field = make('div', 'wf-field');
     field.appendChild(make('span', '', 'Quality'));
@@ -634,44 +653,70 @@
     sourceLink.target = '_blank';
     sourceLink.rel = 'noopener';
 
-    details.appendChild(title);
-    details.appendChild(meta);
-    details.appendChild(field);
-    details.appendChild(line);
-    details.appendChild(actions);
-    details.appendChild(sourceLink);
-    panel.appendChild(media);
-    panel.appendChild(details);
-    panel.appendChild(close);
-    drawerEl.appendChild(panel);
+    panelEl.appendChild(empty);
+    panelEl.appendChild(media);
+    panelEl.appendChild(titleRow);
+    panelEl.appendChild(meta);
+    panelEl.appendChild(field);
+    panelEl.appendChild(line);
+    panelEl.appendChild(actions);
+    panelEl.appendChild(sourceLink);
+    host.appendChild(panelEl);
 
-    drawerEl.addEventListener('click', function (ev) {
-      if (ev.target === drawerEl) closePreview();
-    });
-    close.addEventListener('click', closePreview);
     installBtn.addEventListener('click', installCurrent);
     useBtn.addEventListener('click', useCurrent);
 
-    (document.body || document.documentElement).appendChild(drawerEl);
-
     ui = {
-      overlay: drawerEl,
-      drawer: panel,
+      panel: panelEl,
+      empty: empty,
       media: media,
       poster: poster,
       sourceBadge: sourceBadge,
       typeBadge: typeBadge,
       title: title,
+      closeBtn: closeBtn,
       meta: meta,
       field: field,
       quality: quality,
       line: line,
+      actions: actions,
       installBtn: installBtn,
       useBtn: useBtn,
-      sourceLink: sourceLink,
-      closeBtn: close
+      sourceLink: sourceLink
     };
-    return drawerEl;
+    showPanelEmpty();
+    return panelEl;
+  }
+
+  function showPanelEmpty() {
+    if (!ui.panel) return;
+    ui.empty.hidden = false;
+    ui.media.hidden = true;
+    ui.title.hidden = true;
+    ui.closeBtn.hidden = true;
+    ui.meta.hidden = true;
+    ui.field.hidden = true;
+    ui.line.hidden = true;
+    ui.actions.hidden = true;
+    ui.sourceLink.hidden = true;
+    ui.poster.removeAttribute('src');
+    ui.media.style.backgroundImage = '';
+    ui.media.classList.add('wf-noimg');
+    ui.quality.innerHTML = '';
+    ui.line.textContent = '';
+    ui.line.className = 'wf-line';
+  }
+
+  function showPanelDetails() {
+    if (!ui.panel) return;
+    ui.empty.hidden = true;
+    ui.media.hidden = false;
+    ui.title.hidden = false;
+    ui.closeBtn.hidden = false;
+    ui.meta.hidden = false;
+    ui.line.hidden = false;
+    ui.actions.hidden = false;
+    ui.sourceLink.hidden = false;
   }
 
   function defaultQualities(source) {
@@ -708,12 +753,21 @@
     ui.field.hidden = !options.length;
   }
 
+  function syncOpenPreviewInstalled() {
+    if (!state.drawer) return;
+    var entry = state.installed[state.drawer.item.page];
+    state.drawer.installedPath = entry && entry.path ? entry.path : '';
+    state.drawer.installedType = entry && entry.type ? entry.type : '';
+    if (ui.installBtn) ui.installBtn.textContent = state.drawer.installedPath ? 'Reinstall' : 'Install';
+    if (ui.useBtn) ui.useBtn.disabled = !state.drawer.installedPath;
+  }
+
   function openPreview(item, card) {
-    ensureDrawer();
+    if (!ensurePreviewPanel()) return;
     var existing = state.installed[item.page] || null;
     var d = {
       item: item,
-      card: card,
+      card: card || null,
       kind: item.source === 'desktophut' ? 'scene' : 'video',
       preview: '',
       quality: item.source === 'desktophut' ? 'scene' : '2160p',
@@ -725,6 +779,11 @@
     };
     state.drawer = d;
 
+    var selected = qa('#wf-free-grid .wf-card.wf-selected');
+    for (var i = 0; i < selected.length; i++) selected[i].classList.remove('wf-selected');
+    if (d.card) d.card.classList.add('wf-selected');
+
+    showPanelDetails();
     ui.title.textContent = item.title;
     ui.meta.textContent = SOURCE_LABEL[item.source] || item.source;
     ui.sourceBadge.textContent = SOURCE_LABEL[item.source] || item.source;
@@ -732,7 +791,7 @@
     ui.line.textContent = '';
     ui.line.className = 'wf-line';
     ui.installBtn.disabled = false;
-    ui.installBtn.textContent = 'Install';
+    ui.installBtn.textContent = d.installedPath ? 'Reinstall' : 'Install';
     ui.useBtn.disabled = !d.installedPath;
     ui.useBtn.textContent = 'Use wallpaper';
     ui.poster.src = item.thumb ? thumbUrl(item.thumb) : '';
@@ -743,11 +802,6 @@
     ui.sourceLink.hidden = !item.page;
     fillQualities(defaultQualities(item.source));
 
-    drawerEl.hidden = false;
-    document.body.classList.add('wf-drawer-open');
-    setTimeout(function () {
-      try { ui.closeBtn.focus(); } catch (e) { }
-    }, 0);
     loadPreview(d);
   }
 
@@ -799,6 +853,7 @@
     btn.addEventListener('click', function (ev) {
       ev.preventDefault();
       ev.stopPropagation();
+      if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
       if (btn.disabled) return;
       var saved = state.installed[item.page];
       if (saved && saved.path) quickUse(item, btn);
@@ -829,6 +884,7 @@
         page: item.page,
         source: item.source,
         title: item.title,
+        thumb: item.thumb,
         path: res.path,
         folder: res.folder,
         type: res.type
@@ -922,6 +978,7 @@
         page: d.item.page,
         source: d.item.source,
         title: d.item.title,
+        thumb: d.item.thumb,
         path: res.path,
         folder: res.folder,
         type: d.installedType
@@ -984,30 +1041,19 @@
   function closePreview() {
     var d = state.drawer;
     state.drawer = null;
-    if (drawerEl) drawerEl.hidden = true;
-    document.body.classList.remove('wf-drawer-open');
-    if (ui.poster) ui.poster.removeAttribute('src');
-    if (ui.media) ui.media.style.backgroundImage = '';
+    var selected = qa('#wf-free-grid .wf-card.wf-selected');
+    for (var i = 0; i < selected.length; i++) selected[i].classList.remove('wf-selected');
+    showPanelEmpty();
     if (d && d.card && document.documentElement.contains(d.card)) {
       try { d.card.focus(); } catch (e) { }
     }
   }
 
-  function trapFocus(event) {
-    if (!drawerEl) return;
-    var focusables = qa('button, select, a[href], [tabindex]:not([tabindex="-1"])', drawerEl)
-      .filter(function (el) { return !el.disabled && el.offsetParent !== null; });
-    if (!focusables.length) return;
-    var first = focusables[0];
-    var last = focusables[focusables.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    }
-    else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
+  function selectFirstIfNone() {
+    if (state.drawer || !state.items.length) return;
+    var items = sortedItems();
+    if (!items.length) return;
+    openPreview(items[0], q('.wf-card', grid));
   }
 
   // ---------------------------------------------------------------- library
@@ -1037,6 +1083,7 @@
       state.installed = map;
       state.libraryFiles = (data.files || []).map(normalizeTitle);
       if (state.active) {
+        syncOpenPreviewInstalled();
         render();
         showReloadButton(hasSaved());
       }
@@ -1120,6 +1167,7 @@
     if (grid) {
       if (layoutEl) layoutEl.style.display = '';
       grid.style.display = '';
+      grid.scrollTop = 0;
       copyHostClasses();
     }
     ensureReloadButton();
@@ -1135,6 +1183,7 @@
     if (state.trending.length) {
       state.items = state.trending.slice();
       render();
+      selectFirstIfNone();
     }
     else {
       loadTrending(false);
@@ -1188,13 +1237,6 @@
         return;
       }
       if (state.active) {
-        if (state.drawer) {
-          // Keep the free feed and preview open while the user is previewing.
-          event.preventDefault();
-          event.stopPropagation();
-          if (event.stopImmediatePropagation) event.stopImmediatePropagation();
-          return;
-        }
         if (!event.isTrusted) {
           // The native UI programmatically clicks Installed while the browse
           // page initializes. Do not let that switch sources or leave free mode.
@@ -1209,7 +1251,7 @@
       return;
     }
 
-    if (state.active && !state.drawer && !recentlyEntered() && target.closest('.browseWallpaperSourceContainer')) {
+    if (state.active && !recentlyEntered() && target.closest('.browseWallpaperSourceContainer')) {
       // Only source-switching controls leave the free feed. The monitor row,
       // display picker, and empty header space must keep it open.
       if (target.closest('.browserSourceGroupButton') || target.closest('droplist')) exitFreeMode();
@@ -1239,17 +1281,11 @@
   }
 
   function onDocumentKeyDown(event) {
-    if (state.drawer) {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        if (event.stopImmediatePropagation) event.stopImmediatePropagation();
-        closePreview();
-        return;
-      }
-      if (event.key === 'Tab') {
-        trapFocus(event);
-        return;
-      }
+    if (state.drawer && event.key === 'Escape') {
+      event.preventDefault();
+      if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+      closePreview();
+      return;
     }
 
     if (!state.active) return;
@@ -1276,7 +1312,7 @@
   }
 
   function onHashChange() {
-    if (state.active && !state.drawer && !recentlyEntered() && location.hash.indexOf('browsewallpapers') === -1) exitFreeMode();
+    if (state.active && !recentlyEntered() && location.hash.indexOf('browsewallpapers') === -1) exitFreeMode();
   }
 
   // ---------------------------------------------------------------- start
