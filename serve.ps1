@@ -245,10 +245,75 @@ function Get-Preview {
         }
     }
 
+    if ($Source -eq 'moewalls' -or $Source -eq 'wallpaperwaifu') {
+        $hostPattern = if ($Source -eq 'moewalls') { '^https://moewalls\.com/' } else { '^https://wallpaperwaifu\.com/' }
+        if ($PageUrl -notmatch $hostPattern) { throw "Invalid $Source page URL." }
+
+        $cacheKey = '{0}|{1}' -f $Source, $PageUrl
+        $now = Get-Date
+        if ($script:PreviewCache.ContainsKey($cacheKey)) {
+            $hit = $script:PreviewCache[$cacheKey]
+            if (($now - $hit.time).TotalMinutes -lt 10) { return $hit.data }
+        }
+
+        $origin    = if ($Source -eq 'moewalls') { 'https://moewalls.com' } else { 'https://wallpaperwaifu.com' }
+        $qualities = @([pscustomobject]@{ value = '1080p'; label = 'Full HD' })
+        try {
+            $page = Invoke-Page $PageUrl -Timeout 20
+            $norm = $page -replace '\\/', '/'
+
+            $preview = [regex]::Match($norm, '(?:https?://[^"''\s<>]+)?/wp-content/uploads/preview/\d{4}/[^"''\s<>]+-preview\.webm').Value
+            if ($preview -and $preview.StartsWith('/')) { $preview = $origin + $preview }
+
+            $og = [regex]::Match($norm, '<meta[^>]+property="og:image"[^>]*>').Value
+            $poster = [regex]::Match($og, 'content="([^"]+)"').Groups[1].Value
+
+            $downloadId = if ($Source -eq 'moewalls') { 'moe-download' } else { 'wf-download' }
+            $tagBlock = [regex]::Match($norm, '(?s)<a[^>]*id="' + $downloadId + '"[^>]*>').Value
+            $download = [regex]::Match($tagBlock, 'data-url="([^"]+)"').Groups[1].Value
+
+            $tags = @([regex]::Matches($norm, 'rel="tag"[^>]*>([^<]+)<') |
+                ForEach-Object { $_.Groups[1].Value.Trim() } |
+                Where-Object { $_ -and $_ -notmatch '^\d{3,4}x\d{3,4}$' } |
+                Select-Object -Unique -First 3)
+
+            $data = [pscustomobject]@{
+                ok        = $true
+                source    = $Source
+                page      = $PageUrl
+                kind      = 'webm'
+                preview   = $preview
+                poster    = $poster
+                qualities = @($qualities)
+                tags      = @($tags)
+                size      = $null
+                download  = $download
+            }
+        }
+        catch {
+            $data = [pscustomobject]@{
+                ok        = $true
+                source    = $Source
+                page      = $PageUrl
+                kind      = 'webm'
+                preview   = ''
+                poster    = ''
+                qualities = @($qualities)
+                tags      = @()
+                size      = $null
+                warning   = $_.Exception.Message
+            }
+        }
+        $script:PreviewCache[$cacheKey] = @{ time = $now; data = $data }
+        return $data
+    }
+
     throw "Unknown source: $Source"
 }
 
 # ---------------------------------------------------------------- thumbnails
+
+$script:PreviewCache = @{}
 
 function Send-Thumb {
     param($Context, [string]$Url)
@@ -258,7 +323,9 @@ function Send-Thumb {
     $allowed = @(
         'https://motionbgs.com/',
         'https://www.desktophut.com/',
-        'https://media.desktophut.com/'
+        'https://media.desktophut.com/',
+        'https://moewalls.com/',
+        'https://wallpaperwaifu.com/'
     )
     $ok = $false
     foreach ($prefix in $allowed) {
@@ -268,6 +335,8 @@ function Send-Thumb {
 
     $referer = 'https://motionbgs.com/'
     if ($Url -match 'desktophut') { $referer = 'https://www.desktophut.com/' }
+    elseif ($Url -match 'moewalls') { $referer = 'https://moewalls.com/' }
+    elseif ($Url -match 'wallpaperwaifu') { $referer = 'https://wallpaperwaifu.com/' }
 
     $ext = [IO.Path]::GetExtension(($Url -split '\?')[0]).ToLowerInvariant()
     if ($ext -notin @('.jpg', '.jpeg', '.png', '.webp', '.gif')) { $ext = '.jpg' }
@@ -859,6 +928,8 @@ function Save-Wallpaper {
     )
 
     $fallback = [regex]::Match($PageUrl, '/([^/]+)/?$').Groups[1].Value
+    $dlHeaders = @{ 'User-Agent' = $UA }
+    $ws = $null
 
     if ($Source -eq 'motionbgs') {
         if ($PageUrl -notmatch '^https://motionbgs\.com/') { throw 'Invalid motionbgs page URL.' }
@@ -884,6 +955,33 @@ function Save-Wallpaper {
         }
         $url = [regex]::Match($page, 'https?://media\.desktophut\.com/files/[^"''\s<>]+\.mp4').Value
         if (-not $url) { throw 'This item has no downloadable video or scene package on desktophut.' }
+    }
+    elseif ($Source -eq 'moewalls') {
+        if ($PageUrl -notmatch '^https://moewalls\.com/') { throw 'Invalid moewalls page URL.' }
+        $page = Invoke-Page $PageUrl
+        $tagBlock = [regex]::Match($page, '(?s)<a[^>]*id="moe-download"[^>]*>').Value
+        $token = [regex]::Match($tagBlock, 'data-url="([^"]+)"').Groups[1].Value
+        if (-not $token) { throw 'This item has no download token on moewalls.' }
+        $url = "https://go.moewalls.com/download.php?video=$token"
+        $dlHeaders = @{ 'User-Agent' = $UA; 'Referer' = $PageUrl }
+        if (-not $Thumb) {
+            $og = [regex]::Match($page, '<meta[^>]+property="og:image"[^>]*>').Value
+            $Thumb = [regex]::Match($og, 'content="([^"]+)"').Groups[1].Value
+        }
+    }
+    elseif ($Source -eq 'wallpaperwaifu') {
+        if ($PageUrl -notmatch '^https://wallpaperwaifu\.com/') { throw 'Invalid wallpaperwaifu page URL.' }
+        $resp = Invoke-WebRequest -Uri $PageUrl -UseBasicParsing -TimeoutSec 45 -Headers @{ 'User-Agent' = $UA } -SessionVariable ws
+        $page = $resp.Content
+        $tagBlock = [regex]::Match($page, '(?s)<a[^>]*id="wf-download"[^>]*>').Value
+        $token = [regex]::Match($tagBlock, 'data-url="([^"]+)"').Groups[1].Value
+        if (-not $token) { throw 'This item has no download token on wallpaperwaifu.' }
+        $url = "https://go.wallpaperwaifu.com/download.php?video=$token"
+        $dlHeaders = @{ 'User-Agent' = $UA; 'Referer' = $PageUrl }
+        if (-not $Thumb) {
+            $og = [regex]::Match($page, '<meta[^>]+property="og:image"[^>]*>').Value
+            $Thumb = [regex]::Match($og, 'content="([^"]+)"').Groups[1].Value
+        }
     }
     else {
         throw "Unknown source: $Source"
@@ -914,7 +1012,15 @@ function Save-Wallpaper {
         $n++
     }
 
-    Invoke-WebRequest -Uri $url -OutFile $dest -UseBasicParsing -Headers @{ 'User-Agent' = $UA } -TimeoutSec 600 | Out-Null
+    $splat = @{
+        Uri             = $url
+        OutFile         = $dest
+        UseBasicParsing = $true
+        Headers         = $dlHeaders
+        TimeoutSec      = 600
+    }
+    if ($ws) { $splat.WebSession = $ws }
+    Invoke-WebRequest @splat | Out-Null
 
     if (-not (Test-Path -LiteralPath $dest)) { throw 'Download failed - no file was written.' }
     $size = (Get-Item -LiteralPath $dest).Length
@@ -1240,6 +1346,17 @@ try {
                 $body = Read-Json $ctx
                 Show-InExplorer -Path ([string]$body.path)
                 Send-Json $ctx ([pscustomobject]@{ ok = $true })
+            }
+            elseif ($req.HttpMethod -eq 'POST' -and $path -eq '/api/open') {
+                $body = Read-Json $ctx
+                $openUrl = [string]$body.url
+                if ($openUrl -notmatch '^https?://(?:www\.)?(?:motionbgs\.com|desktophut\.com|moewalls\.com|wallpaperwaifu\.com)(?:/|$)') {
+                    Send-Json $ctx ([pscustomobject]@{ ok = $false; error = 'URL not allowed.' }) 400
+                }
+                else {
+                    Start-Process $openUrl
+                    Send-Json $ctx ([pscustomobject]@{ ok = $true })
+                }
             }
             elseif ($req.HttpMethod -eq 'POST' -and $path -eq '/api/reload') {
                 Send-Json $ctx (Restart-Engine)

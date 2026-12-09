@@ -1,6 +1,7 @@
 param(
     [int]$Port = 17890,
     [switch]$DownloadScene,
+    [switch]$DownloadVideo,
     [switch]$Pagination
 )
 
@@ -138,6 +139,77 @@ try {
     Write-Host 'PASS legacy search stays two-source' -ForegroundColor Green
 }
 catch { $failures.Add("legacy search isolation: $($_.Exception.Message)") }
+
+# new-source previews use webm clips
+Test-Url 'moewalls webm preview' '/api/preview?source=moewalls&page=https%3A%2F%2Fmoewalls.com%2Fanime%2Fnaruto-sunset-over-konoha-live-wallpaper%2F' {
+    param($d)
+    if (-not $d.ok) { 'ok is false' }
+    elseif ($d.kind -ne 'webm') { "kind=$($d.kind)" }
+    elseif ($d.preview -notmatch '\.webm$') { "preview=$($d.preview)" }
+    elseif (-not $d.poster) { 'missing poster' }
+}
+
+Test-Url 'wallpaperwaifu webm preview' '/api/preview?source=wallpaperwaifu&page=https%3A%2F%2Fwallpaperwaifu.com%2Fanime%2Fnaruto-fire%2F' {
+    param($d)
+    if (-not $d.ok) { 'ok is false' }
+    elseif ($d.kind -ne 'webm') { "kind=$($d.kind)" }
+    elseif ($d.preview -notmatch '\.webm$') { "preview=$($d.preview)" }
+    elseif (-not $d.poster) { 'missing poster' }
+}
+
+# new-source thumbnails are proxied through the helper
+try {
+    $d = Post-Json '/api/search' @{ q = 'naruto'; sources = 'all'; page = 1 }
+    $moeThumb   = ($d.results | Where-Object { $_.source -eq 'moewalls' -and $_.thumb } | Select-Object -First 1).thumb
+    $waifuThumb = ($d.results | Where-Object { $_.source -eq 'wallpaperwaifu' -and $_.thumb } | Select-Object -First 1).thumb
+    if (-not $moeThumb -or -not $waifuThumb) { throw 'missing thumb urls in four-source results' }
+    foreach ($pair in @(@('moewalls', $moeThumb), @('wallpaperwaifu', $waifuThumb))) {
+        $encoded = [Uri]::EscapeDataString([string]$pair[1])
+        $resp = Invoke-WebRequest -Uri "$base/api/thumb?u=$encoded" -UseBasicParsing -TimeoutSec 60
+        $ct = [string]$resp.Headers['Content-Type']
+        if ($resp.StatusCode -ne 200) { throw "$($pair[0]) thumb status $($resp.StatusCode)" }
+        if (-not $ct.StartsWith('image/')) { throw "$($pair[0]) thumb content-type $ct" }
+    }
+    Write-Host 'PASS new-source thumbnails' -ForegroundColor Green
+}
+catch { $failures.Add("new-source thumbnails: $($_.Exception.Message)") }
+
+# open route rejects non-provider urls
+try {
+    $status = 0
+    try {
+        Invoke-WebRequest -Uri "$base/api/open" -Method Post -ContentType 'application/json' -Body '{"url":"https://example.com/"}' -UseBasicParsing -TimeoutSec 30 | Out-Null
+    }
+    catch { $status = [int]$_.Exception.Response.StatusCode.value__ }
+    if ($status -ne 400) { throw "expected HTTP 400, got $status" }
+    Write-Host 'PASS open rejects foreign urls' -ForegroundColor Green
+}
+catch { $failures.Add("open allowlist: $($_.Exception.Message)") }
+
+if ($DownloadVideo) {
+    try {
+        $d = Post-Json '/api/search' @{ q = 'naruto'; sources = 'all'; page = 1 }
+        $item = $d.results | Where-Object { $_.source -eq 'moewalls' -and $_.page } | Select-Object -First 1
+        if (-not $item) { throw 'no moewalls item' }
+        $saved = Post-Json '/api/download' @{
+            source  = 'moewalls'
+            page    = $item.page
+            title   = 'Smoke Moe Video'
+            quality = 'source'
+            thumb   = $item.thumb
+        }
+        if (-not $saved.ok) { throw 'ok is false' }
+        elseif ($saved.type -ne 'video') { throw "type=$($saved.type)" }
+        elseif ($saved.path -notmatch '\.mp4$') { throw "path=$($saved.path)" }
+        elseif (-not (Test-Path -LiteralPath $saved.path)) { throw 'downloaded file missing' }
+        $lib = Invoke-RestMethod -Uri "$base/api/library" -Method Get -TimeoutSec 60
+        $entry = $lib.entries | Where-Object { $_.page -eq $item.page } | Select-Object -First 1
+        if (-not $entry) { throw 'library entry missing' }
+        Write-Host 'PASS moewalls download' -ForegroundColor Green
+        Remove-Item -LiteralPath $saved.path -Force -ErrorAction SilentlyContinue
+    }
+    catch { $failures.Add("moewalls download: $($_.Exception.Message)") }
+}
 
 if ($failures.Count -gt 0) {
     Write-Host ''
