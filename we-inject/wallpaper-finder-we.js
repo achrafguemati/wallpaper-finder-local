@@ -94,9 +94,19 @@
     return item.page || (item.source + '|' + item.title);
   }
 
+  var decodeEl = null;
+  function decodeEntities(text) {
+    if (!text || text.indexOf('&') < 0) return text;
+    try {
+      if (!decodeEl) decodeEl = document.createElement('textarea');
+      decodeEl.innerHTML = text;
+      return decodeEl.value;
+    } catch (e) { return text; }
+  }
+
   function normalize(item, index) {
     return {
-      title: String((item && item.title) || 'Untitled wallpaper').trim(),
+      title: decodeEntities(String((item && item.title) || 'Untitled wallpaper').trim()),
       source: String((item && item.source) || 'free'),
       page: String((item && item.page) || ''),
       thumb: String((item && item.thumb) || ''),
@@ -256,7 +266,7 @@
         var hasZip = /(?:www\.|media\.)?desktophut\.com\/files\/[^"'\s<>]+\.zip/.test(html);
         var hasMp4 = /media\.desktophut\.com\/files\/[^"'\s<>]+\.mp4/.test(html);
         var kind = hasZip ? 'scene' : (hasMp4 ? 'video' : 'scene');
-        return { kind: kind, preview: preview, poster: poster, qualities: defaultQualities('desktophut') };
+        return { kind: kind, preview: preview, poster: poster, qualities: hasZip ? [{ value: 'scene', label: 'Scene 4K' }] : [{ value: 'source', label: 'Original' }] };
       });
     }
     return Promise.reject(new Error('unknown source'));
@@ -331,7 +341,8 @@
       /* native shell: our grid sits directly in the native grid view,
          pagination lives in the native footer, preview in the native
          detail view. No custom layout furniture. */
-      '#wf-free-grid{width:100%;display:grid!important;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:8px;align-content:start;align-items:start;padding:1px}',
+      '#wf-free-grid{display:none}',
+      'body.wf-free-mode #wf-free-grid{width:100%;display:grid!important;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:8px;align-content:start;align-items:start;padding:1px}',
       '#wf-free-pagination{display:none;align-items:center;gap:4px}',
       'body.wf-free-mode #wf-free-pagination{display:inline-flex}',
       '#wf-free-pagination .wf-page-btn{min-width:34px;height:34px;padding:0 8px;border:1px solid #33566b;background:#0a141b;color:#cfe3ee;font-size:12px;line-height:1;cursor:pointer;border-radius:0}',
@@ -379,9 +390,12 @@
       '#wf-preview-panel .wf-props-icon{width:18px;flex:0 0 18px;color:#aaa;font-size:14px;text-align:center}',
       '#wf-preview-panel .wf-props-label{flex:1 1 auto}',
       '#wf-preview-panel .wf-props-val{min-width:86px;padding:3px 8px;background:#101c26;border:1px solid #223c4b;color:#cfe3ee;font-size:12px}',
-      '#wf-preview-panel .wf-props-slider{position:relative;width:110px;height:4px;background:#33566b}',
+      '#wf-preview-panel .wf-props-val-flat{background:transparent;border:none;padding:3px 0;min-width:0}',
+      '#wf-preview-panel .wf-props-arrow{float:right;font-size:9px;line-height:1.6}',
+      '#wf-preview-panel .wf-props-slider{position:relative;width:110px;height:4px;background:#7d9db3}',
       '#wf-preview-panel .wf-props-slider-knob{position:absolute;top:-4px;right:0;width:12px;height:12px;background:#cfe3ee}',
       '#wf-preview-panel .wf-props-check{display:inline-block;width:16px;height:16px;border:1px solid #4f88a5;background:#101c26}',
+      '#wf-preview-panel .wf-props-swatch{display:inline-block;width:24px;height:14px;background:#1b3a4d;border:1px solid #4f88a5;vertical-align:middle}',
       '#wf-preview-panel .wf-props-num{font-size:12px;color:rgba(255,255,255,.7)}',
       '#wf-preview-panel .wf-panel-empty{flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:240px;color:rgba(232,241,246,.45);font-size:13px;text-align:center}',
       '#wf-preview-panel .wf-panel-empty-icon{font-size:42px;color:rgba(255,255,255,.16)}',
@@ -399,7 +413,7 @@
       '#wf-preview-panel .wf-line.ok{color:#bfe3c8}',
       '#wf-preview-panel .wf-line.error{color:#f0b8b8}',
       '#wf-preview-panel .btn:disabled{opacity:.45;cursor:default}',
-      '#wf-free-grid > .wf-card.wf-selected .selectBorder{border:2px solid #6ea0b9}',
+      '#wf-free-grid > .wf-card.wf-selected .selectBorder{border:3px solid #6ea0b9}',
 
       /* make Discover look like the selected native source tab */
       'body.wf-free-mode .browserSourceButton.sourceOverrideActive:not(.wf-discover-tab){background:#101c26!important;color:inherit!important;border-color:#6ea0b9!important;top:2px!important;padding:2px 4px 0!important;bottom:auto!important}',
@@ -931,16 +945,17 @@
       row.appendChild(make('span', 'fas ' + icon + ' wf-props-icon'));
       row.appendChild(make('span', 'wf-props-label', label));
       var val = make('span', 'wf-props-val');
+      if (valueHtml.indexOf('wf-props-slider') >= 0) val.className += ' wf-props-val-flat';
       val.innerHTML = valueHtml;
       row.appendChild(val);
       return row;
     }
-    props.appendChild(propRow('fa-palette', 'Scheme color', '<span class="wf-props-check"></span>'));
-    props.appendChild(propRow('fa-play', 'Playback rate', '100'));
-    props.appendChild(propRow('fa-image', 'Alignment', 'Cover'));
+    props.appendChild(propRow('fa-palette', 'Scheme color', '<span class="wf-props-swatch"></span>'));
+    props.appendChild(propRow('fa-play', 'Playback rate', '<span class="wf-props-slider" style="width:112px"><span class="wf-props-slider-knob"></span></span>100'));
+    props.appendChild(propRow('fa-image', 'Alignment', 'Cover<span class="wf-props-arrow">\u25bc</span>'));
     props.appendChild(propRow('fa-arrows-alt-h', 'Flip', '<span class="wf-props-check"></span>'));
-    props.appendChild(propRow('fa-filter', 'Image filter', 'None'));
-    props.appendChild(propRow('fa-palette', 'Show color options', '<span class="wf-props-check"></span>'));
+    props.appendChild(propRow('fa-filter', 'Image filter', 'None<span class="wf-props-arrow">\u25bc</span>'));
+    props.appendChild(propRow('fa-eye', 'Show color options', '<span class="wf-props-check"></span>'));
     panel.appendChild(props);
 
     host.appendChild(panel);
@@ -1025,6 +1040,7 @@
     function applyPreview(data) {
       if (state.drawer !== d) return;
       d.kind = data.kind || d.kind;
+      if (data.qualities && data.qualities.length) d.quality = data.qualities[0].value;
       if (ui.typeText) ui.typeText.textContent = d.kind === 'scene' ? 'Scene' : 'Video';
       if (data.preview) d.preview = data.preview;
       if (data.poster && !d.item.thumb) {
