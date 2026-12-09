@@ -16,12 +16,16 @@
     query: '',
     page: 1,
     hasMore: false,
+    catalogTotal: 35875,
     mode: 'trending',
     topic: 'trending',
     searchQuery: '',
     seenKey: '',
     seenSet: null,
     loading: false,
+    chunkLoading: false,
+    chunkToken: 0,
+    lastFillAt: 0,
     req: 0,
     drawer: null,
     installed: {},
@@ -34,6 +38,9 @@
     exitedAt: 0,
     exitTimer: null
   };
+
+  var CHUNK_SIZE = 100;
+  var VIDEO_PREVIEW = false;
 
   var styleEl = null;
   var grid = null;
@@ -95,6 +102,20 @@
 
   function itemKey(item) {
     return item.page || (item.source + '|' + item.title);
+  }
+
+  function appendItems(existing, incoming) {
+    var seen = {};
+    existing.forEach(function (item) { seen[itemKey(item)] = 1; });
+    var added = 0;
+    incoming.forEach(function (item) {
+      var key = itemKey(item);
+      if (seen[key]) return;
+      seen[key] = 1;
+      existing.push(item);
+      added++;
+    });
+    return added;
   }
 
   var decodeEl = null;
@@ -354,12 +375,27 @@
       '@media (min-width:1580px){body.wf-free-mode #wf-free-grid{grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:6px}}',
       '#wf-free-pagination{display:none;align-items:center;gap:4px}',
       'body.wf-free-mode #wf-free-pagination{display:inline-flex}',
+      'body.wf-free-mode #wf-free-pagination.wf-pagination-fallback{display:flex!important;align-items:center;justify-content:center;gap:4px;flex:0 0 auto;height:30px;margin-top:6px}',
       '#wf-free-pagination .wf-page-btn{min-width:26px;height:26px;padding:0 5px;border:1px solid transparent;background:transparent;color:#9db8c6;font-size:14px;line-height:1;cursor:pointer;border-radius:0;transition:background-color .15s ease,color .15s ease}',
       '#wf-free-pagination .wf-page-btn:hover:not(:disabled){background:#223c4b;color:#fff}',
       '#wf-free-pagination .wf-page-btn.is-on{background:transparent;border-color:transparent;color:#fff;font-weight:600}',
       '#wf-free-pagination .wf-page-btn:disabled{opacity:.45;cursor:default}',
       '#wf-free-pagination .wf-page-btn:focus-visible{outline:2px solid #8fc7df;outline-offset:1px}',
       '#wf-free-pagination .wf-page-ellipsis{color:rgba(232,241,246,.5);font-size:12px;padding:0 2px}',
+      '#wf-free-pagination .wf-loadmore{height:26px;padding:0 10px;border:0;background:transparent;color:#cfe3ee;font-size:13px;line-height:26px;cursor:pointer;border-radius:0}',
+      '#wf-free-pagination .wf-loadmore:hover:not(:disabled){color:#fff;background:#223c4b}',
+      '#wf-free-pagination .wf-loadmore:disabled{opacity:.45;cursor:default}',
+      '#wf-free-pagination .wf-loadmore:focus-visible{outline:2px solid #8fc7df;outline-offset:1px}',
+      '#wf-free-pagination .wf-loaddone{color:#cfe3ee;font-size:13px;padding:0 8px}',
+      '#wf-free-pagination .wf-counter{color:rgba(232,241,246,.55);font-size:12px;padding:0 6px}',
+      '#wf-free-pagination .wf-feed-state{color:rgba(232,241,246,.45);font-size:12px;padding:0 6px}',
+      'body.wf-free-mode .browseWallpaperSearchContainerFill{display:flex;align-items:center;justify-content:center;min-width:0;overflow:hidden}',
+      '#wf-categories{display:none}',
+      'body.wf-free-mode #wf-categories{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:1px 10px;max-height:32px;overflow:hidden;padding:0 10px}',
+      '#wf-categories .wf-cat{flex:0 0 auto;background:transparent;border:0;padding:0 0 2px;color:rgba(232,241,246,.5);font-size:11px;line-height:14px;letter-spacing:.6px;text-transform:uppercase;cursor:pointer;transition:color .15s ease}',
+      '#wf-categories .wf-cat:hover{color:#fff}',
+      '#wf-categories .wf-cat.is-on{color:#fff;box-shadow:inset 0 -2px 0 #6ea0b9}',
+      '#wf-categories .wf-cat:focus-visible{outline:2px solid #8fc7df;outline-offset:1px}',
       '#wf-preview-panel{display:none;height:100%;overflow-y:auto;padding:14px 10px 14px 20px;box-sizing:border-box}',
       'body.wf-free-mode #wf-preview-panel{display:block}',
       'body.wf-free-mode .browseWallpaperDetailView.wf-has-panel > *:not(#wf-preview-panel){display:none!important}',
@@ -374,6 +410,7 @@
       '#wf-free-grid > .wf-card.wf-saved .caption{background:rgba(0,0,0,.5)}',
       '#wf-free-grid > .wf-card .wf-checker{position:absolute;top:7px;right:4px;width:20px;height:20px;background:#4f88a5;color:#fff;font-size:12px;line-height:20px;text-align:center;z-index:3;opacity:1}',
       '#wf-free-grid > .wf-card .wf-placeholder{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:28px;color:rgba(255,255,255,.25)}',
+      '#wf-feed-sentinel{grid-column:1/-1;width:100%;height:1px;pointer-events:none}',
 
       /* native-toolbar sized status / error */
       '#wf-free-grid > .wf-status{grid-column:1/-1;min-height:240px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;color:rgba(255,255,255,.72);font-size:14px;line-height:1.5}',
@@ -411,8 +448,13 @@
       '#wf-preview-panel .wf-props-num{font-size:12px;color:rgba(255,255,255,.7)}',
       '#wf-preview-panel .wf-panel-empty{flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:240px;color:rgba(232,241,246,.45);font-size:13px;text-align:center}',
       '#wf-preview-panel .wf-panel-empty-icon{font-size:42px;color:rgba(255,255,255,.16)}',
-      '#wf-preview-panel .wf-panel-media{position:relative;flex:0 0 auto;height:260px!important;min-height:260px!important;background:#000}',
+      '#wf-preview-panel .wf-panel-media{position:relative;flex:0 0 auto;height:260px!important;min-height:260px!important;background:#000;overflow:hidden}',
       '#wf-preview-panel .wf-poster{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:contain;background:transparent;z-index:2;transition:opacity .25s ease}',
+      '@keyframes wfKenBurns{from{transform:scale(1)}to{transform:scale(1.06)}}',
+      'body.wf-free-mode #wf-preview-panel .wf-poster{object-fit:cover;transform-origin:50% 50%;animation:wfKenBurns 14s ease-in-out infinite alternate}',
+      '@media (prefers-reduced-motion:reduce){body.wf-free-mode #wf-preview-panel .wf-poster{animation:none}}',
+      '#wf-preview-panel .wf-preview-video{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover;background:#000;z-index:3;opacity:0;transition:opacity .25s ease;pointer-events:none}',
+      '#wf-preview-panel .wf-preview-video.is-on{opacity:1}',
       '#wf-preview-panel .wf-panel-fallback{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:36px;color:rgba(255,255,255,.18);z-index:2;display:none}',
       '#wf-preview-panel .wf-panel-media.wf-noimg .wf-panel-fallback{display:block}',
       '#wf-preview-panel .wf-type-text{display:inline-block;margin-top:9px;font-size:14px;color:rgba(255,255,255,.85)}',
@@ -486,6 +528,86 @@
     if (discoverTab) discoverTab.classList.add('wf-discover-tab');
   }
 
+  var CATEGORIES = [
+    { key: 'trending', label: 'Trending' },
+    { key: 'anime', label: 'Anime' },
+    { key: 'games', label: 'Games' },
+    { key: 'nature', label: 'Nature' },
+    { key: 'cars', label: 'Cars' },
+    { key: 'space', label: 'Space' },
+    { key: 'cyberpunk', label: 'Cyberpunk' },
+    { key: 'movies', label: 'Movies' }
+  ];
+
+  function ensureCategories() {
+    var host = document.getElementById('wf-categories');
+    if (host && document.documentElement.contains(host)) return host;
+    var fill = q('.browseWallpaperSearchContainerFill');
+    if (!fill) return null;
+    host = make('span');
+    host.id = 'wf-categories';
+    host.setAttribute('role', 'tablist');
+    host.setAttribute('aria-label', 'Wallpaper categories');
+    CATEGORIES.forEach(function (cat) {
+      var btn = make('button', 'wf-cat', cat.label);
+      btn.type = 'button';
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('data-topic', cat.key);
+      btn.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        setTopic(cat.key);
+      });
+      host.appendChild(btn);
+    });
+    fill.appendChild(host);
+    markCategory(state.topic || 'trending');
+    return host;
+  }
+
+  function markCategory(topic) {
+    var host = document.getElementById('wf-categories');
+    if (!host) return;
+    var chips = qa('.wf-cat', host);
+    for (var i = 0; i < chips.length; i++) {
+      var on = chips[i].getAttribute('data-topic') === topic;
+      chips[i].classList.toggle('is-on', on);
+      chips[i].setAttribute('aria-selected', on ? 'true' : 'false');
+    }
+  }
+
+  function clearSearchInput() {
+    var input = q('#browseSearchFilterText');
+    if (input && input.value) setInputValue(input, '');
+    clearTimeout(searchTimer);
+  }
+
+  function setTopic(topic) {
+    if (!state.active || !topic) return;
+    state.req++;
+    invalidateChunk();
+    clearSearchInput();
+    state.query = '';
+    state.searchQuery = '';
+    state.loading = false;
+    markCategory(topic);
+    if (topic === 'trending' && state.trending.length) {
+      state.mode = 'trending';
+      state.topic = 'trending';
+      state.page = 1;
+      state.items = state.trending.slice();
+      state.hasMore = state.trending.length >= 20;
+      state.renderSig = '';
+      render();
+      scrollGridTop();
+      renderPagination();
+      selectFirstIfNone();
+      setTimeout(function () { loadChunk(true); }, 60);
+      return;
+    }
+    loadDiscoverPage(topic, 1, false);
+  }
+
   // ---------------------------------------------------------------- grid + cards
 
   function copyHostClasses() {
@@ -506,16 +628,43 @@
     }
   }
 
+  function placeFallbackPagination(host) {
+    host.id = 'wf-free-pagination';
+    host.classList.add('wf-pagination-fallback');
+    var parent = q('.browseWallpaperGridParent');
+    if (!parent) return host;
+    if (host.parentElement !== parent) {
+      var playlist = q('.browseWallpaperGridPlaylistParent');
+      if (playlist && playlist.parentElement === parent) parent.insertBefore(host, playlist);
+      else parent.appendChild(host);
+    }
+    return host;
+  }
+
   function ensurePaginationHost() {
     var host = document.getElementById('wf-free-pagination');
-    if (host && document.documentElement.contains(host)) return host;
+    if (host && document.documentElement.contains(host)) {
+      if (host.getClientRects().length) {
+        var native = q('.browseWallpaperPagination');
+        if (host.classList.contains('wf-pagination-fallback') && native && native.getClientRects().length) {
+          native.classList.add('wf-has-our-pagination');
+          native.appendChild(host);
+          host.classList.remove('wf-pagination-fallback');
+        }
+        return host;
+      }
+      return placeFallbackPagination(host);
+    }
     var controls = q('.browseWallpaperPagination') || q('.browseWallpaperFooterControls') || q('.browseWallpaperFooter');
-    if (!controls) return null;
-    if (controls.classList.contains('browseWallpaperPagination')) controls.classList.add('wf-has-our-pagination');
-    host = make('span');
-    host.id = 'wf-free-pagination';
-    controls.appendChild(host);
-    return host;
+    if (controls) {
+      if (controls.classList.contains('browseWallpaperPagination')) controls.classList.add('wf-has-our-pagination');
+      host = make('span');
+      host.id = 'wf-free-pagination';
+      controls.appendChild(host);
+      if (!host.getClientRects().length) return placeFallbackPagination(host);
+      return host;
+    }
+    return placeFallbackPagination(make('span'));
   }
 
   function ensurePreviewPanelHost() {
@@ -539,6 +688,8 @@
   function scrollGridTop() {
     var view = q('.browseWallpaperGridView');
     if (view) view.scrollTop = 0;
+    var inner = q('.wallpaperBrowseInner');
+    if (inner) inner.scrollTop = 0;
     if (grid) { try { grid.scrollTop = 0; } catch (e) { } }
   }
 
@@ -704,6 +855,30 @@
     return card;
   }
 
+  var sentinelObserver = null;
+
+  function ensureSentinel() {
+    if (!state.active || !grid || !window.IntersectionObserver) return;
+    var sentinel = document.getElementById('wf-feed-sentinel');
+    if (!sentinel || !grid.contains(sentinel)) {
+      sentinel = make('div');
+      sentinel.id = 'wf-feed-sentinel';
+      sentinel.setAttribute('aria-hidden', 'true');
+      grid.appendChild(sentinel);
+    }
+    if (!sentinelObserver) {
+      sentinelObserver = new IntersectionObserver(function (entries) {
+        for (var i = 0; i < entries.length; i++) {
+          if (!entries[i].isIntersecting) continue;
+          if (!state.active || state.chunkLoading || !state.hasMore) continue;
+          if (state.lastFillAt && Date.now() - state.lastFillAt < 800) continue;
+          loadChunk(false);
+        }
+      }, { root: getActiveScroller() || grid, rootMargin: '600px 0px' });
+    }
+    sentinelObserver.observe(sentinel);
+  }
+
   function render() {
     if (!state.active) return;
     grid = ensureGrid();
@@ -718,6 +893,7 @@
     var sig = state.mode + '|' + state.page + '|' + state.query + '|' + state.sortLabel + '|' + state.sortDesc + '|' + items.map(function (i) { return i.page; }).join('|');
     if (sig === state.renderSig && grid.querySelectorAll('.wf-card').length === items.length) {
       renderPagination();
+      ensureSentinel();
       return;
     }
     state.renderSig = sig;
@@ -743,6 +919,7 @@
     }
 
     renderPagination();
+    ensureSentinel();
   }
 
   // ---------------------------------------------------------------- data
@@ -755,26 +932,40 @@
     state.searchQuery = '';
     state.query = '';
     state.page = page;
+    markCategory(topic);
+
+    if (page === 1) {
+      invalidateChunk();
+      state.items = [];
+      state.hasMore = false;
+      state.renderSig = '';
+      if (state.drawer) closePreview();
+      if (grid) grid.innerHTML = '';
+      renderPagination();
+    }
 
     var request = ++state.req;
     state.loading = true;
-    setStatus(page > 1 ? 'Loading page ' + page + '...' : 'Loading free wallpapers...');
+    setStatus(page > 1 ? 'Loading more wallpapers...' : 'Loading free wallpapers...');
 
     return fetchDiscover(topic, page, force)
       .then(function (data) {
         if (request !== state.req || !state.active) return;
         var items = (data.results || []).map(normalize);
         if (topic === 'trending' && page === 1) state.trending = items.slice();
-        state.items = items;
+        var added = page === 1 ? (state.items = items, items.length) : appendItems(state.items, items);
         state.page = data.page || page;
         state.hasMore = !!data.hasMore;
         state.loading = false;
         state.renderSig = '';
+        var keepScroll = page > 1 ? (q('.wallpaperBrowseInner') || q('.browseWallpaperGridView')) : null;
+        var keepTop = keepScroll ? keepScroll.scrollTop : 0;
         render();
-        scrollGridTop();
+        if (keepScroll) keepScroll.scrollTop = keepTop; else scrollGridTop();
         renderPagination();
         selectFirstIfNone();
-        log(topic + ' page ' + state.page + ' loaded', items.length);
+        log(topic + ' page ' + state.page + ' loaded', items.length, 'added', added);
+        if (page === 1) setTimeout(function () { loadChunk(true); }, 120);
       })
       .catch(function (err) {
         if (request !== state.req || !state.active) return;
@@ -809,24 +1000,37 @@
     state.query = query;
     state.page = page;
 
+    if (page === 1) {
+      invalidateChunk();
+      state.items = [];
+      state.hasMore = false;
+      state.renderSig = '';
+      if (state.drawer) closePreview();
+      if (grid) grid.innerHTML = '';
+      renderPagination();
+    }
+
     var request = ++state.req;
     state.loading = true;
-    setStatus(page > 1 ? 'Loading page ' + page + ' of "' + query + '"...' : 'Searching motionbgs + DesktopHut...');
+    setStatus(page > 1 ? 'Loading more results...' : 'Searching motionbgs + DesktopHut...');
 
     return fetchSearch(query, page)
       .then(function (data) {
         if (request !== state.req || !state.active) return;
         var items = (data.results || []).map(normalize);
-        state.items = items;
+        var added = page === 1 ? (state.items = items, items.length) : appendItems(state.items, items);
         state.page = data.page || page;
         state.hasMore = !!data.hasMore;
         state.loading = false;
         state.renderSig = '';
+        var keepScroll = page > 1 ? (q('.wallpaperBrowseInner') || q('.browseWallpaperGridView')) : null;
+        var keepTop = keepScroll ? keepScroll.scrollTop : 0;
         render();
-        scrollGridTop();
+        if (keepScroll) keepScroll.scrollTop = keepTop; else scrollGridTop();
         renderPagination();
         selectFirstIfNone();
-        log('search page ' + state.page + ' loaded', query, items.length);
+        log('search page ' + state.page + ' loaded', query, items.length, 'added', added);
+        if (page === 1) setTimeout(function () { loadChunk(true); }, 120);
       })
       .catch(function (err) {
         if (request !== state.req || !state.active) return;
@@ -837,51 +1041,78 @@
       });
   }
 
-  function goToPage(page) {
-    page = parseInt(page, 10);
-    if (!page || page < 1 || page === state.page || state.loading) return;
-    if (state.mode === 'search') loadSearchPage(state.searchQuery, page);
-    else loadDiscoverPage(state.topic || 'trending', page, false);
-  }
-
   function renderPagination() {
     var host = ensurePaginationHost();
     if (!host) return;
     host.innerHTML = '';
     if (!state.active) return;
 
-    function pageButton(label, page, opts) {
-      opts = opts || {};
-      var btn = make('button', 'wf-page-btn' + (opts.current ? ' is-on' : ''), label);
-      btn.type = 'button';
-      if (opts.label) btn.setAttribute('aria-label', opts.label);
-      if (opts.current) btn.setAttribute('aria-current', 'page');
-      btn.disabled = !!opts.disabled;
-      if (!opts.disabled && !opts.current) {
-        btn.addEventListener('click', function (ev) {
-          ev.preventDefault();
-          ev.stopPropagation();
-          goToPage(page);
-        });
-      }
-      host.appendChild(btn);
-      return btn;
+    var hint = state.chunkLoading || state.loading ? 'Loading...'
+      : (!state.hasMore ? 'All ' + state.items.length + ' loaded' : 'Scroll for more');
+    host.appendChild(make('span', 'wf-feed-state', hint));
+    host.appendChild(make('span', 'wf-counter',
+      state.mode === 'search' ? state.items.length + ' found' : state.items.length + ' / 35,875+'));
+  }
+
+  function invalidateChunk() {
+    state.chunkToken++;
+    state.chunkLoading = false;
+    state.seenKey = '';
+    state.seenSet = null;
+  }
+
+  function loadChunk(initial) {
+    if (!state.active || state.chunkLoading) return;
+    if (initial && state.items.length >= CHUNK_SIZE) { renderPagination(); return; }
+    var token = ++state.chunkToken;
+    var target = (initial || state.items.length < CHUNK_SIZE) ? CHUNK_SIZE : state.items.length + CHUNK_SIZE;
+    state.chunkLoading = true;
+    renderPagination();
+
+    var lastCount = state.items.length;
+    var pages = 0;
+
+    function finish() {
+      if (token !== state.chunkToken) return;
+      state.chunkLoading = false;
+      state.loading = false;
+      state.lastFillAt = Date.now();
+      renderPagination();
     }
 
-    pageButton('\u00ab', state.page - 1, { label: 'Previous page', disabled: state.page <= 1 || state.loading });
-
-    var start = Math.max(1, state.page - 2);
-    var end = state.page + 2;
-    if (!state.hasMore) end = Math.min(end, state.page);
-    if (start > 1) {
-      pageButton('1', 1, {});
-      if (start > 2) host.appendChild(make('span', 'wf-page-ellipsis', '\u2026'));
+    function step() {
+      if (!state.active || token !== state.chunkToken) return;
+      if (state.items.length >= target || !state.hasMore || pages >= 6) { finish(); return; }
+      pages++;
+      var next = state.page + 1;
+      var request = state.mode === 'search'
+        ? loadSearchPage(state.searchQuery, next)
+        : loadDiscoverPage(state.topic || 'trending', next, false);
+      Promise.resolve(request).then(function () {
+        if (!state.active || token !== state.chunkToken) return;
+        if (state.items.length <= lastCount) {
+          if (!state.hasMore) { finish(); return; }
+          setTimeout(step, 600);
+          return;
+        }
+        lastCount = state.items.length;
+        step();
+      }, finish);
     }
-    for (var n = start; n <= end; n++) {
-      pageButton(String(n), n, { current: n === state.page });
-    }
 
-    pageButton('\u00bb', state.page + 1, { label: 'Next page', disabled: !state.hasMore || state.loading });
+    step();
+  }
+
+  function getActiveScroller() {
+    var view = q('.browseWallpaperGridView');
+    var inner = q('.wallpaperBrowseInner');
+    var candidates = [grid, view, inner];
+    for (var i = 0; i < candidates.length; i++) {
+      var c = candidates[i];
+      if (!c || !c.scrollHeight || !c.clientHeight) continue;
+      if (c.scrollHeight > c.clientHeight + 4) return c;
+    }
+    return null;
   }
 
   function runSearch(value) {
@@ -890,12 +1121,15 @@
     state.query = query;
 
     if (!query) {
+      var topic = state.topic || 'trending';
       var request = ++state.req;
-      state.mode = 'trending';
-      state.topic = 'trending';
+      invalidateChunk();
+      markCategory(topic);
+      state.mode = topic === 'trending' ? 'trending' : 'topic';
+      state.topic = topic;
       state.searchQuery = '';
       state.page = 1;
-      if (state.trending.length) {
+      if (topic === 'trending' && state.trending.length) {
         state.items = state.trending.slice();
         state.hasMore = state.trending.length >= 20;
         state.loading = false;
@@ -903,9 +1137,10 @@
         scrollGridTop();
         renderPagination();
         selectFirstIfNone();
+        setTimeout(function () { loadChunk(true); }, 60);
       }
       else {
-        loadDiscoverPage('trending', 1, false);
+        loadDiscoverPage(topic, 1, false);
       }
       return;
     }
@@ -948,6 +1183,22 @@
     var fallback = make('span', 'fas fa-image wf-panel-fallback');
     mediaInner.appendChild(poster);
     mediaInner.appendChild(fallback);
+
+    var video = make('video', 'wf-preview-video');
+    video.muted = true;
+    video.loop = true;
+    video.setAttribute('muted', '');
+    video.setAttribute('playsinline', '');
+    video.setAttribute('preload', 'metadata');
+    video.addEventListener('playing', function () {
+      video.classList.add('is-on');
+      log('video playing');
+    });
+    video.addEventListener('error', function () {
+      video.classList.remove('is-on');
+      log('video error');
+    });
+    mediaInner.appendChild(video);
     media.appendChild(mediaInner);
     panel.appendChild(media);
 
@@ -1016,7 +1267,7 @@
     host.appendChild(panel);
     panelEl = panel;
     ui = {
-      panel: panel, empty: empty, media: media, poster: poster,
+      panel: panel, empty: empty, media: media, poster: poster, video: video,
       info: info, title: title, titleRow: titleRow, typeText: typeText,
       meta: meta, actions: actions, installBtn: installBtn, useBtn: useBtn,
       line: line, props: props
@@ -1027,6 +1278,7 @@
 
   function showPanelEmpty() {
     if (!panelEl || !ui.empty) return;
+    stopVideo();
     ui.empty.hidden = false;
     ui.media.hidden = true;
     if (ui.info) ui.info.hidden = true;
@@ -1098,6 +1350,7 @@
     };
     state.drawer = d;
 
+    stopVideo();
     showPanelDetails();
     ui.title.textContent = item.title || 'Untitled wallpaper';
     ui.meta.textContent = SOURCE_LABEL[item.source] || item.source || '';
@@ -1126,6 +1379,8 @@
       if (data.qualities && data.qualities.length) d.quality = data.qualities[0].value;
       if (ui.typeText) ui.typeText.textContent = d.kind === 'scene' ? 'Scene' : 'Video';
       if (data.preview) d.preview = data.preview;
+      if (VIDEO_PREVIEW && d.preview) setVideoSource(d.preview);
+      else stopVideo();
       if (data.poster && !d.item.thumb) {
         var posterUrl = thumbUrl(data.poster);
         setPoster(posterUrl);
@@ -1150,7 +1405,41 @@
       });
   }
 
+  function setVideoSource(url) {
+    var video = ui.video;
+    if (!video) return;
+    if (!url) { stopVideo(); return; }
+    try { video.muted = true; } catch (e) { }
+    if (video.getAttribute('data-src') === url) {
+      try {
+        var same = video.play();
+        if (same && same.catch) same.catch(function () { });
+      } catch (e) { }
+      return;
+    }
+    video.setAttribute('data-src', url);
+    video.classList.remove('is-on');
+    video.src = url;
+    try {
+      var playing = video.play();
+      if (playing && playing.catch) playing.catch(function (err) { log('video play failed', err && err.message); });
+    } catch (e) {
+      log('video play failed', e.message);
+    }
+  }
+
+  function stopVideo() {
+    var video = ui.video;
+    if (!video) return;
+    video.classList.remove('is-on');
+    video.removeAttribute('data-src');
+    try { video.pause(); } catch (e) { }
+    video.removeAttribute('src');
+    try { video.load(); } catch (e) { }
+  }
+
   function closePreview() {
+    stopVideo();
     var card = state.drawer && state.drawer.card;
     state.drawer = null;
     var selected = qa('.wf-card.wf-selected', grid);
@@ -1213,6 +1502,65 @@
     }
   }
 
+  function nativePath(value) {
+    return String(value || '').replace(/\\/g, '/');
+  }
+
+  function registerInstalled(item, data) {
+    try {
+      var ctrl = window.browseWallpapersCtrl;
+      if (!ctrl || !item || !data) return false;
+      var file = nativePath(data.path || (data.entry && data.entry.path) || '');
+      if (!file) return false;
+      var rawType = String(data.type || (data.entry && data.entry.type) || 'video').toLowerCase();
+      var nativeType = rawType === 'scene' ? 'Scene' : 'Video';
+      var thumb = thumbUrl(item.thumb || (data.entry && data.entry.thumb) || '');
+      var entry = {
+        file: file,
+        title: data.title || item.title || 'Untitled wallpaper',
+        preview: thumb || 'images/preview_local.jpg',
+        previewsmall: thumb || 'images/preview_local.jpg',
+        tags: 'Everyone,Local,' + nativeType,
+        local: true,
+        localAndExternal: true,
+        status: 'installed',
+        type: nativeType,
+        typelabel: rawType === 'scene' ? 'ui_workshop_tags_local_scene' : 'ui_workshop_tags_local_video',
+        filesize: Math.round((Number(data.mb) || 0) * 1048576),
+        subscriptiondate: 0,
+        favorite: false,
+        rating: 0,
+        requestedThumbnail: true
+      };
+      function pushUnique(list) {
+        if (!list) return;
+        for (var i = 0; i < list.length; i++) {
+          if (list[i] && nativePath(list[i].file) === file) return;
+        }
+        list.unshift(entry);
+      }
+      pushUnique(ctrl.wallpapers);
+      pushUnique(ctrl.sortedWallpapersPrePagination);
+      pushUnique(ctrl.sortedWallpapers);
+      var scope = null;
+      try {
+        var el = q('.browseWallpaperGridParent') || q('.browseWallpaperSearchContainer') || document.body;
+        scope = window.angular && window.angular.element(el).scope();
+      } catch (e) { }
+      if (scope) {
+        try {
+          if (scope.$applyAsync) scope.$applyAsync(function () { });
+          else if (scope.$apply) scope.$apply();
+        } catch (e) { log('installed push apply failed', e.message); }
+      }
+      log('registered installed wallpaper', entry.title, file);
+      return true;
+    } catch (err) {
+      log('register installed failed', err.message);
+      return false;
+    }
+  }
+
   function installCurrent() {
     var d = state.drawer;
     if (!d || d.busy) return;
@@ -1229,6 +1577,7 @@
         else state.installed[d.item.page] = { page: d.item.page, source: d.item.source, title: d.item.title, path: data.path, folder: data.folder, type: data.type, thumb: d.item.thumb };
         d.installedPath = data.path || (data.entry && data.entry.path) || '';
         d.installedType = data.type || d.kind;
+        registerInstalled(d.item, data);
         syncDetailButtons(d);
         syncCardInstalled(d.card);
         ui.line.textContent = (data.existing ? 'Already installed' : 'Installed') + ' - ' + d.installedType + ' - ' + data.mb + ' MB';
@@ -1305,6 +1654,7 @@
     state.active = true;
     state.enteredAt = Date.now();
     if (state.exitTimer) { clearTimeout(state.exitTimer); state.exitTimer = null; }
+    invalidateChunk();
     state.query = '';
     state.page = 1;
     state.mode = 'trending';
@@ -1313,6 +1663,8 @@
     state.hasMore = false;
     document.body.classList.add('wf-free-mode');
     markDiscoverTab(tab);
+    ensureCategories();
+    markCategory(state.topic || 'trending');
 
     grid = ensureGrid();
     if (grid) {
@@ -1336,6 +1688,7 @@
     }
 
     syncSortFromUi();
+    setTimeout(function () { loadChunk(true); }, 80);
     hydrateLibrary();
     log('free discover opened');
   }
@@ -1346,8 +1699,10 @@
 
   function exitFreeMode() {
     if (!state.active) return;
+    stopVideo();
     state.active = false;
     state.req++;
+    invalidateChunk();
     document.body.classList.remove('wf-free-mode');
     if (discoverTab) discoverTab.classList.remove('wf-discover-tab');
     if (layoutEl) layoutEl.style.display = 'none';
@@ -1493,6 +1848,7 @@
     document.addEventListener('click', onDocumentClick, true);
     document.addEventListener('input', onDocumentInput, true);
     document.addEventListener('keydown', onDocumentKeyDown, true);
+
     window.addEventListener('hashchange', onHashChange);
 
     window.__wf = {
