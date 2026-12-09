@@ -1,16 +1,13 @@
-/* Wallpaper Finder for Wallpaper Engine's Discover tab.
-   Installed by wallpaper-finder\we-inject\install.ps1.
-
-   The real Discover tab needs Steam, so this script keeps Angular on the
-   installed source and fills the native browse page with free wallpapers
-   from the local finder. The grid, captions, sizes, source tabs, search box
-   and sort control are Wallpaper Engine's own; no web page or iframe is used. */
 (function () {
   'use strict';
 
+  // Free Discover for Wallpaper Engine - native look, free API source.
+  // Phase 1: browsing only (native grid, native detail preview, search,
+  // native footer pagination). No local helper needed to browse.
+  // Install/Use inside the native detail view arrive in Phase 2.
+
   var API = 'http://localhost:17890';
-  var BMP = 'data:image/bmp;base64,Qk08AAAAAAAAADYAAAAoAAAAAQAAAAEAAAABABAAAAAAAAYAAAASCwAAEgsAAAAAAAAAAAAA/39vVAAA';
-  var SOURCE_LABEL = { motionbgs: 'motionbgs', desktophut: 'DesktopHut' };
+  var SOURCE_LABEL = { motionbgs: 'MOTIONBGS', desktophut: 'DESKTOPHUT' };
 
   var state = {
     active: false,
@@ -26,22 +23,18 @@
     seenSet: null,
     loading: false,
     req: 0,
-    saved: {},
-    installed: {},
-    libraryFiles: [],
-    downloading: {},
     drawer: null,
     sortLabel: '',
-    sortDesc: true,
-    placeholder: null,
+    sortDesc: false,
+    placeholder: '',
     ignoreInput: false,
-    forcePending: false
+    forcePending: false,
+    enteredAt: 0
   };
 
   var styleEl = null;
   var grid = null;
   var layoutEl = null;
-  var reloadWrap = null;
   var discoverTab = null;
   var searchTimer = 0;
   var enterTries = 0;
@@ -327,30 +320,29 @@
       'body.wf-free-mode #WallpaperBrowseInner1,',
       'body.wf-free-mode .browseWallpaperGridView > wallpaper-thumbnail,',
       'body.wf-free-mode .emptyGrid,',
-      'body.wf-free-mode .browseWallpaperDetailView,',
       'body.wf-free-mode .browseWallpaperGridPlaylistParent,',
       'body.wf-free-mode .browseWallpaperPagination,',
       'body.wf-free-mode .browseFolderNavigation,',
-      'body.wf-free-mode .browseWallpaperFooter,',
       'body.wf-free-mode .browseWallpaperFilter,',
       'body.wf-free-mode .browseWallpaperSearchContainer .filterBtn',
       '{display:none!important}',
 
-      /* Installed-style shell: grid + pagination left, preview right, shelf bottom */
-      '#wf-free-layout{flex:1 1 auto;width:100%;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 300px;grid-template-rows:minmax(0,1fr) auto;gap:10px}',
-      '#wf-free-left{display:flex;flex-direction:column;min-width:0;min-height:0}',
-      '#wf-free-grid{flex:1 1 auto;min-height:0;overflow-y:auto;display:grid!important;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;align-content:start;align-items:start;padding:1px}',
-      '#wf-free-pagination{flex:0 0 auto;display:flex;justify-content:center;align-items:center;gap:4px;padding:8px 0}',
+      /* native shell: our grid sits directly in the native grid view,
+         pagination lives in the native footer, preview in the native
+         detail view. No custom layout furniture. */
+      '#wf-free-grid{width:100%;display:grid!important;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;align-content:start;align-items:start;padding:1px}',
+      '#wf-free-pagination{display:none;align-items:center;gap:4px}',
+      'body.wf-free-mode #wf-free-pagination{display:inline-flex}',
       '#wf-free-pagination .wf-page-btn{min-width:28px;height:28px;padding:0 8px;border:1px solid #33566b;background:#0a141b;color:#cfe3ee;font-size:12px;line-height:1;cursor:pointer;border-radius:0}',
       '#wf-free-pagination .wf-page-btn:hover:not(:disabled){border-color:#6ea0b9;color:#fff}',
       '#wf-free-pagination .wf-page-btn.is-on{background:#4f88a5;border-color:#6ea0b9;color:#fff}',
       '#wf-free-pagination .wf-page-btn:disabled{opacity:.45;cursor:default}',
       '#wf-free-pagination .wf-page-btn:focus-visible{outline:2px solid #8fc7df;outline-offset:1px}',
       '#wf-free-pagination .wf-page-ellipsis{color:rgba(232,241,246,.5);font-size:12px;padding:0 2px}',
-      '#wf-preview-panel{grid-column:2;grid-row:1;min-height:0;overflow-y:auto;background:#101c26;border:1px solid #33566b;padding:14px}',
-      '#wf-installed-strip{grid-column:1 / span 2;grid-row:2;min-height:86px;border-top:1px solid #33566b;padding:8px 0;overflow-x:auto}',
-      'body.wf-free-mode .browseWallpaperGridView{overflow:hidden!important}',
-      'body.wf-free-mode #wf-free-grid > .wf-card{min-width:0;max-width:none;margin:0}',
+      '#wf-preview-panel{display:none;height:100%;overflow-y:auto;padding:14px;box-sizing:border-box}',
+      'body.wf-free-mode #wf-preview-panel{display:block}',
+      'body.wf-free-mode .browseWallpaperDetailView.wf-has-panel > *:not(#wf-preview-panel){display:none!important}',
+      '#wf-free-grid > .wf-card{min-width:0;max-width:none;margin:0}',
       '#wf-free-grid > .wf-card{aspect-ratio:16/9;cursor:pointer}',
       '#wf-free-grid > .wf-card.wf-noimg{background-color:#162a3a}',
       '#wf-free-grid > .wf-card .wf-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
@@ -359,25 +351,13 @@
       '#wf-free-grid > .wf-card.wf-busy .wallpaperInfo{display:initial}',
       '#wf-free-grid > .wf-card.wf-saved .caption{background:rgba(0,0,0,.5)}',
       '#wf-free-grid > .wf-card .wf-placeholder{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:28px;color:rgba(255,255,255,.25)}',
-      '#wf-free-grid > .wf-card .wf-quick{position:absolute;right:6px;top:6px;z-index:6;height:24px;padding:0 9px;border:1px solid rgba(110,160,185,.8);background:rgba(5,15,22,.86);color:#e8f7ff;font-size:10px;font-weight:650;letter-spacing:.03em;text-transform:uppercase;cursor:pointer;border-radius:2px}',
-      '#wf-free-grid > .wf-card .wf-quick:hover{background:#4f88a5;color:#fff}',
-      '#wf-free-grid > .wf-card .wf-quick:disabled{opacity:.65;cursor:wait}',
-      '.wf-quick-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483001;padding:10px 16px;background:rgba(10,25,35,.96);border:1px solid #6ea0b9;color:#e8f7ff;font-size:12.5px;border-radius:4px;box-shadow:0 12px 30px rgba(0,0,0,.5)}',
-      '.wf-quick-toast.error{border-color:#d46a6a;color:#ffd9d9}',
-      '.wf-quick-toast[hidden]{display:none}',
 
       /* native-toolbar sized status / error */
-      '#wf-free-grid > .wf-status{flex:1 1 100%;min-height:240px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;color:rgba(255,255,255,.72);font-size:14px;line-height:1.5}',
+      '#wf-free-grid > .wf-status{grid-column:1/-1;min-height:240px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;color:rgba(255,255,255,.72);font-size:14px;line-height:1.5}',
       '#wf-free-grid > .wf-status.error{color:#f0b8b8}',
       '#wf-free-grid > .wf-status .wf-retry{height:32px;margin-top:14px;padding:0 14px;border-radius:0;background:#4f88a5;border:1px solid #6ea0b9;color:#fff}',
 
       /* a single native-styled reload control appears after a download */
-      '#wf-reload-wrap{display:none;align-items:center;margin-left:8px}',
-      'body.wf-free-mode #wf-reload-wrap{display:flex}',
-      '#wf-reload-wrap .wf-reload-btn{height:34px;display:inline-flex;align-items:center;justify-content:center;padding:0 12px;border-radius:0;background:#4f88a5;border:1px solid #6ea0b9;color:#fff;font-size:13px;text-decoration:none}',
-      '#wf-reload-wrap .wf-reload-btn .fas{margin-right:6px}',
-      '#wf-reload-wrap .wf-reload-btn:hover{background:#6ea0b9;color:#fff}',
-      '#wf-reload-wrap .wf-reload-btn.wf-disabled{opacity:.6;pointer-events:none}',
 
       /* native-styled persistent preview panel */
       '#wf-preview-panel [hidden]{display:none!important}',
@@ -397,44 +377,14 @@
       '#wf-preview-panel .wf-type{left:auto;right:8px}',
       '#wf-preview-panel h2{margin:0;font-size:18px;font-weight:600;line-height:1.3;color:#fff;overflow-wrap:anywhere}',
       '#wf-preview-panel .wf-meta{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12px;color:rgba(232,241,246,.62)}',
-      '#wf-preview-panel .wf-field{display:flex;flex-direction:column;gap:6px;font-size:12px;color:rgba(232,241,246,.7)}',
-      '#wf-preview-panel .wf-quality{display:flex;flex-wrap:wrap;gap:6px}',
-      '#wf-preview-panel .wf-q{height:28px;padding:0 12px;border:1px solid #33566b;background:#0a141b;color:#cfe3ee;font-size:12px;border-radius:0;cursor:pointer}',
       '#wf-preview-panel .wf-q:hover{border-color:#6ea0b9;color:#fff}',
       '#wf-preview-panel .wf-q.is-on{background:#4f88a5;border-color:#6ea0b9;color:#fff}',
       '#wf-preview-panel .wf-q:focus-visible{outline:2px solid #8fc7df;outline-offset:2px}',
       '#wf-preview-panel .wf-line{min-height:18px;font-size:12px;line-height:1.5;color:rgba(232,241,246,.66)}',
       '#wf-preview-panel .wf-line.ok{color:#bfe3c8}',
       '#wf-preview-panel .wf-line.error{color:#f0b8b8}',
-      '#wf-preview-panel .wf-actions{display:flex;gap:8px;margin-top:auto}',
-      '#wf-preview-panel .wf-actions .btn{height:36px;border-radius:0;display:inline-flex;align-items:center;justify-content:center;gap:7px;font-size:13px;flex:1 1 0;min-width:0}',
-      '#wf-preview-panel .wf-install{background:#4f88a5;border:1px solid #6ea0b9;color:#fff}',
-      '#wf-preview-panel .wf-install:hover{background:#6ea0b9;color:#fff}',
-      '#wf-preview-panel .wf-use{background:#223c4b;border:1px solid #4f88a5;color:#dceef7}',
-      '#wf-preview-panel .wf-use:hover:not(:disabled){background:#2f566a;color:#fff}',
       '#wf-preview-panel .btn:disabled{opacity:.45;cursor:default}',
-      '#wf-preview-panel .wf-source-link{align-self:flex-start;font-size:12px;color:#8fc3da;text-decoration:none}',
-      '#wf-preview-panel .wf-source-link:hover{text-decoration:underline;color:#c8e8f6}',
       '#wf-free-grid > .wf-card.wf-selected .selectBorder{border:2px solid #6ea0b9}',
-
-      /* installed free wallpaper shelf */
-      '#wf-installed-strip{overflow-y:hidden}',
-      '#wf-installed-strip .wf-shelf-head{margin:0 0 6px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:rgba(232,241,246,.55)}',
-      '#wf-installed-strip .wf-shelf-row{display:flex;align-items:stretch;gap:8px;min-height:64px}',
-      '#wf-installed-strip .wf-shelf-tile{position:relative;flex:0 0 104px;width:104px;height:64px;padding:0;border:1px solid #33566b;background:#0a141b;color:#dceef7;overflow:hidden;cursor:pointer;text-align:left}',
-      '#wf-installed-strip .wf-shelf-tile:hover{border-color:#6ea0b9}',
-      '#wf-installed-strip .wf-shelf-tile.wf-shelf-selected{border-color:#6ea0b9;box-shadow:inset 0 0 0 1px #6ea0b9}',
-      '#wf-installed-strip .wf-shelf-tile:focus-visible{outline:2px solid #8fc7df;outline-offset:-2px}',
-      '#wf-installed-strip .wf-shelf-thumb{position:absolute;top:0;right:0;bottom:0;left:0;background-position:center;background-size:cover;background-repeat:no-repeat}',
-      '#wf-installed-strip .wf-shelf-tile.wf-noimg .wf-shelf-thumb{display:none}',
-      '#wf-installed-strip .wf-shelf-fallback{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:20px;color:rgba(255,255,255,.2)}',
-      '#wf-installed-strip .wf-shelf-shade{position:absolute;top:0;right:0;bottom:0;left:0;background:linear-gradient(to top,rgba(1,2,3,.88),rgba(1,2,3,.08) 62%)}',
-      '#wf-installed-strip .wf-shelf-name{position:absolute;left:6px;right:6px;bottom:5px;z-index:2;font-size:10px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#e8f1f6;text-shadow:0 1px 2px rgba(0,0,0,.8)}',
-      '#wf-installed-strip .wf-shelf-type{position:absolute;top:4px;left:4px;z-index:2;display:inline-flex;align-items:center;height:16px;padding:0 5px;background:rgba(1,2,3,.72);border:1px solid rgba(110,160,185,.7);color:#cfe6f1;font-size:9px;letter-spacing:.03em;text-transform:uppercase}',
-      '#wf-installed-strip .wf-shelf-use{position:absolute;top:4px;right:4px;z-index:3;height:20px;padding:0 6px;border:1px solid rgba(110,160,185,.8);background:rgba(5,15,22,.86);color:#e8f7ff;font-size:9px;font-weight:650;letter-spacing:.03em;text-transform:uppercase;border-radius:0;cursor:pointer}',
-      '#wf-installed-strip .wf-shelf-use:hover{background:#4f88a5;color:#fff}',
-      '#wf-installed-strip .wf-shelf-use:disabled{opacity:.6;cursor:wait}',
-      '#wf-installed-strip .wf-shelf-empty{padding:10px 2px;font-size:12px;color:rgba(232,241,246,.55)}',
 
       /* make Discover look like the selected native source tab */
       'body.wf-free-mode .browserSourceButton.sourceOverrideActive:not(.wf-discover-tab){background:#101c26!important;color:inherit!important;border-color:#6ea0b9!important;top:2px!important;padding:2px 4px 0!important;bottom:auto!important}',
@@ -512,40 +462,59 @@
     }
   }
 
+  function ensurePaginationHost() {
+    var host = document.getElementById('wf-free-pagination');
+    if (host && document.documentElement.contains(host)) return host;
+    var controls = q('.browseWallpaperFooterControls') || q('.browseWallpaperFooter');
+    if (!controls) return null;
+    host = make('span');
+    host.id = 'wf-free-pagination';
+    controls.appendChild(host);
+    return host;
+  }
+
+  function ensurePreviewPanelHost() {
+    var host = document.getElementById('wf-preview-panel');
+    if (host && document.documentElement.contains(host)) return host;
+    var detail = q('.browseWallpaperDetailView');
+    host = make('aside');
+    host.id = 'wf-preview-panel';
+    if (detail) {
+      detail.classList.add('wf-has-panel');
+      detail.appendChild(host);
+    }
+    else {
+      var view = q('.browseWallpaperGridView');
+      if (view) view.appendChild(host);
+      else return null;
+    }
+    return host;
+  }
+
+  function scrollGridTop() {
+    var view = q('.browseWallpaperGridView');
+    if (view) view.scrollTop = 0;
+    if (grid) { try { grid.scrollTop = 0; } catch (e) { } }
+  }
+
   function ensureLayout() {
     var view = q('.browseWallpaperGridView');
     if (!view) return null;
-    var existing = document.getElementById('wf-free-layout');
-    var existingGrid = document.getElementById('wf-free-grid');
-    if (!existing || !document.documentElement.contains(existing) || !existingGrid ||
-        !document.getElementById('wf-free-pagination') ||
-        !document.getElementById('wf-preview-panel') ||
-        !document.getElementById('wf-installed-strip')) {
-      if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
-      layoutEl = make('div');
-      layoutEl.id = 'wf-free-layout';
-      var left = make('div');
-      left.id = 'wf-free-left';
+
+    // Remove the legacy custom shell if an older build left it in this session.
+    var legacy = document.getElementById('wf-free-layout');
+    if (legacy && legacy.parentNode) legacy.parentNode.removeChild(legacy);
+    layoutEl = null;
+
+    grid = document.getElementById('wf-free-grid');
+    if (!grid || !view.contains(grid)) {
       grid = make('div');
       grid.id = 'wf-free-grid';
-      var pagination = make('div');
-      pagination.id = 'wf-free-pagination';
-      var panel = make('aside');
-      panel.id = 'wf-preview-panel';
-      var strip = make('div');
-      strip.id = 'wf-installed-strip';
-      left.appendChild(grid);
-      left.appendChild(pagination);
-      layoutEl.appendChild(left);
-      layoutEl.appendChild(panel);
-      layoutEl.appendChild(strip);
-      view.appendChild(layoutEl);
-    }
-    else {
-      layoutEl = existing;
-      grid = existingGrid;
+      view.appendChild(grid);
     }
     copyHostClasses();
+    ensurePaginationHost();
+    ensurePreviewPanelHost();
     return grid;
   }
 
@@ -553,55 +522,6 @@
     return ensureLayout();
   }
 
-  function ensureReloadButton() {
-    if (reloadWrap && document.documentElement.contains(reloadWrap)) return reloadWrap;
-    var bar = q('.browseWallpaperSearchContainer');
-    if (!bar) return null;
-
-    reloadWrap = make('div');
-    reloadWrap.id = 'wf-reload-wrap';
-
-    var button = make('a', 'btn btn-primary wf-reload-btn');
-    button.setAttribute('role', 'button');
-    button.setAttribute('tabindex', '0');
-    button.title = 'Reload Wallpaper Engine to show downloaded wallpapers';
-    button.appendChild(make('span', 'fas fa-sync-alt'));
-    button.appendChild(make('span', 'wf-reload-label', 'Reload'));
-
-    function reload(ev) {
-      if (ev) { ev.preventDefault(); ev.stopPropagation(); }
-      if (button.classList.contains('wf-disabled')) return;
-      button.classList.add('wf-disabled');
-      q('.wf-reload-label', button).textContent = 'Reloading...';
-      api('/api/reload', { method: 'POST' }).catch(function (err) {
-        button.classList.remove('wf-disabled');
-        q('.wf-reload-label', button).textContent = 'Reload';
-        button.title = 'Reload failed: ' + err.message;
-        log('reload failed', err.message);
-      });
-    }
-
-    button.addEventListener('click', reload);
-    button.addEventListener('keydown', function (ev) {
-      if (ev.key === 'Enter' || ev.key === ' ') reload(ev);
-    });
-    reloadWrap.appendChild(button);
-
-    var fill = q('.browseWallpaperSearchContainerFill', bar);
-    if (fill) bar.insertBefore(reloadWrap, fill);
-    else bar.appendChild(reloadWrap);
-    return reloadWrap;
-  }
-
-  function showReloadButton(show) {
-    var wrap = ensureReloadButton();
-    if (!wrap) return;
-    wrap.style.display = (show && state.active) ? 'flex' : 'none';
-  }
-
-  function hasSaved() {
-    return Object.keys(state.saved).length > 0 || Object.keys(state.installed).length > 0;
-  }
 
   function setStatus(text, kind, retry) {
     if (!grid) return;
@@ -667,66 +587,44 @@
     icons.appendChild(make('span', 'fas fa-save statusIconInstalled wallpaperStatusIcon galleryTooltipInstalled'));
   }
 
+
+  // ---------------------------------------------------------------- native cards
+
   function makeCard(item) {
-    var key = itemKey(item);
-    var saved = isInstalled(item);
-    var card = make('div', 'browseWallpaperImage installed wf-card' + (saved ? ' wf-saved' : ''));
+    var card = make('div', 'browseWallpaperImage installed wf-card' + (item.thumb ? '' : ' wf-noimg'));
     card.setAttribute('role', 'button');
     card.setAttribute('tabindex', '0');
     card.setAttribute('data-source', item.source);
-    card.setAttribute('aria-label', item.title + ' - free wallpaper from ' + (SOURCE_LABEL[item.source] || item.source));
-    card.title = item.title + '  |  ' + (SOURCE_LABEL[item.source] || item.source) + '  |  click to preview';
+    card.setAttribute('aria-label', item.title);
+    card.title = item.title;
+    if (item.thumb) card.style.backgroundImage = 'url(' + thumbUrl(item.thumb) + ')';
 
-    if (item.thumb) {
-      card.style.backgroundImage = 'url("' + thumbUrl(item.thumb).replace(/"/g, '%22') + '")';
-    }
-    else {
-      card.classList.add('wf-noimg');
-      card.appendChild(make('span', 'fas fa-image wf-placeholder'));
-    }
-
-    var translucent = make('img', 'translucentBox');
-    translucent.src = BMP;
-    translucent.alt = '';
-    card.appendChild(translucent);
-
-    var icons = make('div', 'icons');
-    if (saved) {
-      icons.classList.add('showGalleryTooltipInstalled');
-      ensureSaveIcon(icons);
-    }
-    card.appendChild(icons);
+    card.appendChild(make('div', 'selectBorder'));
 
     var info = make('div', 'wallpaperInfo');
     var caption = make('div', 'caption');
-    var captionRow = make('div');
-    var title = make('div', 'wf-title', item.title);
-    captionRow.appendChild(title);
-    caption.appendChild(captionRow);
+    var row = make('div', 'captionRow');
+    row.appendChild(make('span', 'wf-title', item.title));
+    caption.appendChild(row);
     info.appendChild(caption);
     card.appendChild(info);
 
-    card.appendChild(make('div', 'selectBorder'));
-    card.appendChild(quickButton(item, card));
-
     card.addEventListener('click', function (ev) {
       ev.preventDefault();
-      ev.stopPropagation();
-      if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
+      ev.stopImmediatePropagation();
       openPreview(item, card);
     });
     card.addEventListener('keydown', function (ev) {
       if (ev.key === 'Enter' || ev.key === ' ') {
         ev.preventDefault();
-        ev.stopPropagation();
+        ev.stopImmediatePropagation();
         openPreview(item, card);
       }
     });
     card.addEventListener('contextmenu', function (ev) {
       ev.preventDefault();
-      ev.stopPropagation();
+      ev.stopImmediatePropagation();
     });
-
     return card;
   }
 
@@ -788,7 +686,7 @@
         state.hasMore = !!data.hasMore;
         state.loading = false;
         render();
-        if (grid) grid.scrollTop = 0;
+        scrollGridTop();
         renderPagination();
         selectFirstIfNone();
         log(topic + ' page ' + state.page + ' loaded', items.length);
@@ -811,7 +709,7 @@
       state.items = state.trending.slice();
       state.hasMore = state.trending.length >= 20;
       render();
-      if (grid) grid.scrollTop = 0;
+      scrollGridTop();
       renderPagination();
       selectFirstIfNone();
       return Promise.resolve();
@@ -840,7 +738,7 @@
         state.hasMore = !!data.hasMore;
         state.loading = false;
         render();
-        if (grid) grid.scrollTop = 0;
+        scrollGridTop();
         renderPagination();
         selectFirstIfNone();
         log('search page ' + state.page + ' loaded', query, items.length);
@@ -885,20 +783,20 @@
       return btn;
     }
 
-    pageButton('«', state.page - 1, { label: 'Previous page', disabled: state.page <= 1 || state.loading });
+    pageButton('\u00ab', state.page - 1, { label: 'Previous page', disabled: state.page <= 1 || state.loading });
 
     var start = Math.max(1, state.page - 2);
     var end = state.page + 2;
     if (!state.hasMore) end = Math.min(end, state.page);
     if (start > 1) {
       pageButton('1', 1, {});
-      if (start > 2) host.appendChild(make('span', 'wf-page-ellipsis', '…'));
+      if (start > 2) host.appendChild(make('span', 'wf-page-ellipsis', '\u2026'));
     }
     for (var n = start; n <= end; n++) {
       pageButton(String(n), n, { current: n === state.page });
     }
 
-    pageButton('»', state.page + 1, { label: 'Next page', disabled: !state.hasMore || state.loading });
+    pageButton('\u00bb', state.page + 1, { label: 'Next page', disabled: !state.hasMore || state.loading });
   }
 
   function runSearch(value) {
@@ -917,7 +815,7 @@
         state.hasMore = state.trending.length >= 20;
         state.loading = false;
         render();
-        if (grid) grid.scrollTop = 0;
+        scrollGridTop();
         renderPagination();
         selectFirstIfNone();
       }
@@ -930,472 +828,178 @@
     loadSearchPage(query, 1);
   }
 
-  // ---------------------------------------------------------------- preview drawer
+  // ---------------------------------------------------------------- native detail preview (phase 1)
 
   var panelEl = null;
   var ui = {};
 
+  function defaultQualities(source) {
+    return source === 'desktophut'
+      ? [{ value: 'scene', label: 'Scene 4K' }]
+      : [{ value: '2160p', label: '4K' }, { value: '1080p', label: 'HD' }];
+  }
+
   function ensurePreviewPanel() {
-    var host = document.getElementById('wf-preview-panel');
+    var host = q('#wf-preview-panel');
+    if (!host) {
+      ensurePreviewPanelHost();
+      host = q('#wf-preview-panel');
+    }
     if (!host) return null;
     if (panelEl && host.contains(panelEl)) return panelEl;
 
     host.innerHTML = '';
-    panelEl = make('div', 'wf-panel');
+    var panel = make('div', 'wf-panel');
 
     var empty = make('div', 'wf-panel-empty');
     empty.appendChild(make('span', 'fas fa-image wf-panel-empty-icon'));
-    empty.appendChild(make('div', '', 'Select a wallpaper to preview'));
+    empty.appendChild(make('div', 'wf-panel-empty-text', 'Select a wallpaper to preview'));
+    panel.appendChild(empty);
 
     var media = make('div', 'wf-panel-media');
     var poster = make('img', 'wf-poster');
     poster.alt = '';
-    var fallback = make('span', 'fas fa-image wf-panel-fallback');
-    var sourceBadge = make('span', 'wf-badge wf-source');
-    var typeBadge = make('span', 'wf-badge wf-type');
     media.appendChild(poster);
-    media.appendChild(fallback);
+    media.appendChild(make('span', 'fas fa-image wf-panel-fallback'));
+    var sourceBadge = make('span', 'wf-badge wf-source', '');
+    var typeBadge = make('span', 'wf-badge wf-type', '');
     media.appendChild(sourceBadge);
     media.appendChild(typeBadge);
+    panel.appendChild(media);
 
-    var title = make('h2');
-    title.id = 'wf-panel-title';
     var titleRow = make('div', 'wf-panel-title-row');
+    var title = make('h2', '', '');
+    title.id = 'wf-panel-title';
     var closeBtn = make('button', 'wf-panel-close', '\u00d7');
     closeBtn.type = 'button';
     closeBtn.title = 'Close preview';
     closeBtn.setAttribute('aria-label', 'Close preview');
-    closeBtn.addEventListener('click', closePreview);
+    closeBtn.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      closePreview();
+    });
     titleRow.appendChild(title);
     titleRow.appendChild(closeBtn);
-    var meta = make('div', 'wf-meta');
-    var field = make('div', 'wf-field');
-    field.appendChild(make('span', '', 'Quality'));
-    var quality = make('div', 'wf-quality');
-    field.appendChild(quality);
-    var line = make('div', 'wf-line');
+    panel.appendChild(titleRow);
+
+    var meta = make('div', 'wf-meta', '');
+    panel.appendChild(meta);
+
+    var line = make('div', 'wf-line', '');
     line.setAttribute('role', 'status');
-    var actions = make('div', 'wf-actions');
-    var installBtn = make('button', 'btn btn-primary wf-install', 'Install');
-    installBtn.type = 'button';
-    var useBtn = make('button', 'btn wf-use', 'Use wallpaper');
-    useBtn.type = 'button';
-    useBtn.disabled = true;
-    actions.appendChild(installBtn);
-    actions.appendChild(useBtn);
-    var sourceLink = make('a', 'wf-source-link', 'View source page');
-    sourceLink.target = '_blank';
-    sourceLink.rel = 'noopener';
+    panel.appendChild(line);
 
-    panelEl.appendChild(empty);
-    panelEl.appendChild(media);
-    panelEl.appendChild(titleRow);
-    panelEl.appendChild(meta);
-    panelEl.appendChild(field);
-    panelEl.appendChild(line);
-    panelEl.appendChild(actions);
-    panelEl.appendChild(sourceLink);
-    host.appendChild(panelEl);
-
-    installBtn.addEventListener('click', installCurrent);
-    useBtn.addEventListener('click', useCurrent);
-
+    host.appendChild(panel);
+    panelEl = panel;
     ui = {
-      panel: panelEl,
-      empty: empty,
-      media: media,
-      poster: poster,
-      sourceBadge: sourceBadge,
-      typeBadge: typeBadge,
-      title: title,
-      closeBtn: closeBtn,
-      meta: meta,
-      field: field,
-      quality: quality,
-      line: line,
-      actions: actions,
-      installBtn: installBtn,
-      useBtn: useBtn,
-      sourceLink: sourceLink
+      panel: panel, empty: empty, media: media, poster: poster,
+      sourceBadge: sourceBadge, typeBadge: typeBadge, title: title,
+      titleRow: titleRow, closeBtn: closeBtn, meta: meta, line: line
     };
     showPanelEmpty();
-    return panelEl;
+    return panel;
   }
 
   function showPanelEmpty() {
-    if (!ui.panel) return;
+    if (!panelEl || !ui.empty) return;
     ui.empty.hidden = false;
     ui.media.hidden = true;
-    ui.title.hidden = true;
-    ui.closeBtn.hidden = true;
+    ui.titleRow.hidden = true;
     ui.meta.hidden = true;
-    ui.field.hidden = true;
     ui.line.hidden = true;
-    ui.actions.hidden = true;
-    ui.sourceLink.hidden = true;
     ui.poster.removeAttribute('src');
     ui.media.style.backgroundImage = '';
-    ui.media.classList.add('wf-noimg');
-    ui.quality.innerHTML = '';
+    ui.media.classList.remove('wf-noimg');
     ui.line.textContent = '';
-    ui.line.className = 'wf-line';
   }
 
   function showPanelDetails() {
-    if (!ui.panel) return;
+    if (!panelEl || !ui.empty) return;
     ui.empty.hidden = true;
     ui.media.hidden = false;
-    ui.title.hidden = false;
-    ui.closeBtn.hidden = false;
+    ui.titleRow.hidden = false;
     ui.meta.hidden = false;
     ui.line.hidden = false;
-    ui.actions.hidden = false;
-    ui.sourceLink.hidden = false;
-  }
-
-  function defaultQualities(source) {
-    if (source === 'desktophut') return [{ value: 'scene', label: 'Scene 4K' }];
-    return [{ value: '2160p', label: '4K' }, { value: '1080p', label: 'HD' }];
-  }
-
-  function fillQualities(list) {
-    var d = state.drawer;
-    if (!d || !ui.quality) return;
-    var options = list && list.length ? list : defaultQualities(d.item.source);
-    var has = false;
-    for (var i = 0; i < options.length; i++) {
-      if (String(options[i].value) === d.quality) has = true;
-    }
-    if (!has && options.length) d.quality = String(options[0].value);
-    ui.quality.innerHTML = '';
-    options.forEach(function (q) {
-      var value = String(q.value);
-      var btn = make('button', 'wf-q' + (value === d.quality ? ' is-on' : ''), String(q.label || q.value));
-      btn.type = 'button';
-      btn.setAttribute('aria-pressed', value === d.quality ? 'true' : 'false');
-      btn.addEventListener('click', function () {
-        d.quality = value;
-        var all = ui.quality.querySelectorAll('.wf-q');
-        for (var j = 0; j < all.length; j++) {
-          all[j].classList.toggle('is-on', all[j] === btn);
-          all[j].setAttribute('aria-pressed', all[j] === btn ? 'true' : 'false');
-        }
-        if (ui.line) { ui.line.textContent = ''; ui.line.className = 'wf-line'; }
-      });
-      ui.quality.appendChild(btn);
-    });
-    ui.field.hidden = !options.length;
-  }
-
-  function syncOpenPreviewInstalled() {
-    if (!state.drawer) return;
-    var entry = state.installed[state.drawer.item.page];
-    state.drawer.installedPath = entry && entry.path ? entry.path : '';
-    state.drawer.installedType = entry && entry.type ? entry.type : '';
-    if (ui.installBtn) ui.installBtn.textContent = state.drawer.installedPath ? 'Reinstall' : 'Install';
-    if (ui.useBtn) ui.useBtn.disabled = !state.drawer.installedPath;
   }
 
   function openPreview(item, card) {
+    if (!item) return;
     if (!ensurePreviewPanel()) return;
-    var existing = state.installed[item.page] || null;
+
+    var selected = qa('.wf-card.wf-selected', grid);
+    for (var i = 0; i < selected.length; i++) selected[i].classList.remove('wf-selected');
+    if (card) card.classList.add('wf-selected');
+
     var d = {
       item: item,
-      card: card || null,
+      card: card,
       kind: item.source === 'desktophut' ? 'scene' : 'video',
       preview: '',
-      quality: item.source === 'desktophut' ? 'scene' : '2160p',
-      installedPath: existing && existing.path ? existing.path : '',
-      installedType: existing && existing.type ? existing.type : '',
-      busy: false,
-      applied: false,
       req: 0
     };
     state.drawer = d;
 
-    var selected = qa('#wf-free-grid .wf-card.wf-selected');
-    for (var i = 0; i < selected.length; i++) selected[i].classList.remove('wf-selected');
-    if (d.card) d.card.classList.add('wf-selected');
-    var shelfTiles = qa('#wf-installed-strip .wf-shelf-tile');
-    for (var j = 0; j < shelfTiles.length; j++) {
-      shelfTiles[j].classList.toggle('wf-shelf-selected', shelfTiles[j].getAttribute('data-page') === item.page);
-    }
-
     showPanelDetails();
-    ui.title.textContent = item.title;
-    ui.meta.textContent = SOURCE_LABEL[item.source] || item.source;
-    ui.sourceBadge.textContent = SOURCE_LABEL[item.source] || item.source;
-    ui.typeBadge.textContent = d.kind === 'scene' ? 'Scene' : 'Video';
+    ui.title.textContent = item.title || 'Untitled wallpaper';
+    ui.meta.textContent = SOURCE_LABEL[item.source] || item.source || '';
+    ui.sourceBadge.textContent = SOURCE_LABEL[item.source] || item.source || '';
+    ui.typeBadge.textContent = d.kind === 'scene' ? 'SCENE' : 'VIDEO';
     ui.line.textContent = '';
-    ui.line.className = 'wf-line';
-    ui.installBtn.disabled = false;
-    ui.installBtn.textContent = d.installedPath ? 'Reinstall' : 'Install';
-    ui.useBtn.disabled = !d.installedPath;
-    ui.useBtn.textContent = 'Use wallpaper';
-    ui.poster.src = item.thumb ? thumbUrl(item.thumb) : '';
-    ui.poster.alt = item.title;
-    ui.media.style.backgroundImage = item.thumb ? 'url("' + thumbUrl(item.thumb).replace(/"/g, '%22') + '")' : '';
-    ui.media.classList.toggle('wf-noimg', !item.thumb);
-    ui.sourceLink.href = item.page || '#';
-    ui.sourceLink.hidden = !item.page;
-    fillQualities(defaultQualities(item.source));
+
+    var thumb = thumbUrl(item.thumb);
+    if (thumb) {
+      ui.poster.src = thumb;
+      ui.media.style.backgroundImage = 'url(' + thumb + ')';
+      ui.media.classList.remove('wf-noimg');
+    } else {
+      ui.poster.removeAttribute('src');
+      ui.media.style.backgroundImage = '';
+      ui.media.classList.add('wf-noimg');
+    }
 
     loadPreview(d);
   }
 
   function loadPreview(d) {
-    var request = ++d.req;
-
     function applyPreview(data) {
-      if (state.drawer !== d || request !== d.req) return;
+      if (state.drawer !== d) return;
       d.kind = data.kind || d.kind;
-      ui.typeBadge.textContent = d.kind === 'scene' ? 'Scene' : 'Video';
+      if (ui.typeBadge) ui.typeBadge.textContent = d.kind === 'scene' ? 'SCENE' : 'VIDEO';
+      if (data.preview) d.preview = data.preview;
       if (data.poster && !d.item.thumb) {
-        ui.poster.src = data.poster;
+        var posterUrl = thumbUrl(data.poster);
+        ui.poster.src = posterUrl;
+        ui.media.style.backgroundImage = 'url(' + posterUrl + ')';
         ui.media.classList.remove('wf-noimg');
       }
-      fillQualities(data.qualities);
-      if (data.preview) {
-        d.preview = data.preview;
-        // Wallpaper Engine's CEF renderer crashes on <video> playback
-        // (STATUS_ILLEGAL_INSTRUCTION), so keep the poster preview and
-        // send people to the source page for the animation.
-      }
-      if (data.warning) {
-        ui.line.textContent = 'Preview metadata is incomplete, but installing still works.';
-      }
+      if (data.warning) ui.line.textContent = data.warning;
     }
 
-    function previewFailed(err) {
-      if (state.drawer !== d || request !== d.req) return;
-      fillQualities(defaultQualities(d.item.source));
-      ui.line.textContent = 'Preview unavailable - you can still install it.';
-      log('preview failed', err && err.message);
+    function previewFailed() {
+      if (state.drawer !== d) return;
+      ui.line.textContent = 'Preview unavailable.';
     }
 
-    directPreview(d.item).then(applyPreview).catch(function (err) {
-      log('direct preview failed, falling back to helper', err && err.message);
-      api('/api/preview?source=' + encodeURIComponent(d.item.source) + '&page=' + encodeURIComponent(d.item.page))
-        .then(applyPreview)
-        .catch(previewFailed);
-    });
-  }
-
-  function markCardSaved(card) {
-    if (!card || !document.documentElement.contains(card)) return;
-    card.classList.add('wf-saved');
-    var icons = q('.icons', card);
-    if (icons) {
-      icons.classList.add('showGalleryTooltipInstalled');
-      ensureSaveIcon(icons);
-    }
-  }
-
-  function quickButton(item, card) {
-    var entry = state.installed[item.page];
-    var btn = make('button', 'wf-quick', entry && entry.path ? 'Use' : 'Install');
-    btn.type = 'button';
-    btn.title = entry && entry.path ? 'Apply this wallpaper' : 'Install to projects\\myprojects';
-    btn.addEventListener('click', function (ev) {
-      ev.preventDefault();
-      ev.stopPropagation();
-      if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
-      if (btn.disabled) return;
-      var saved = state.installed[item.page];
-      if (saved && saved.path) quickUse(item, btn);
-      else quickInstall(item, btn);
-    });
-    return btn;
-  }
-
-  function quickInstall(item, btn) {
-    var key = itemKey(item);
-    if (state.downloading[key]) return;
-    state.downloading[key] = true;
-    btn.disabled = true;
-    btn.textContent = 'Installing';
-    api('/api/download', {
-      method: 'POST',
-      body: JSON.stringify({
-        source: item.source,
-        page: item.page,
-        title: item.title,
-        thumb: item.thumb,
-        quality: item.source === 'desktophut' ? 'scene' : '2160p'
-      })
-    }).then(function (res) {
-      delete state.downloading[key];
-      state.saved[key] = true;
-      state.installed[item.page] = {
-        page: item.page,
-        source: item.source,
-        title: item.title,
-        thumb: item.thumb,
-        path: res.path,
-        folder: res.folder,
-        type: res.type
-      };
-      renderShelf();
-      markCardSaved(btn.closest('.wf-card'));
-      btn.disabled = false;
-      btn.textContent = 'Use';
-      btn.title = 'Apply this wallpaper';
-      showReloadButton(true);
-      quickToast(item.title + (res.existing ? ' is already installed.' : ' installed.'));
-      log('quick installed', res.name, res.mb, res.type);
-    }).catch(function (err) {
-      delete state.downloading[key];
-      btn.disabled = false;
-      btn.textContent = 'Retry';
-      btn.title = err.message;
-      quickToast(err.message, true);
-      log('quick install failed', item.title, err.message);
-    });
-  }
-
-  function quickUse(item, btn) {
-    var entry = state.installed[item.page];
-    if (!entry || !entry.path) {
-      btn.textContent = 'Install';
-      return;
-    }
-    btn.disabled = true;
-    btn.textContent = 'Applying';
-    api('/api/use', {
-      method: 'POST',
-      body: JSON.stringify({ path: entry.path })
-    }).then(function () {
-      btn.disabled = false;
-      btn.textContent = 'Applied';
-      quickToast(item.title + ' is now your desktop wallpaper.');
-      setTimeout(function () {
-        if (btn.textContent === 'Applied') btn.textContent = 'Use';
-      }, 2500);
-    }).catch(function (err) {
-      btn.disabled = false;
-      btn.textContent = 'Use';
-      quickToast(err.message, true);
-      log('quick use failed', item.title, err.message);
-    });
-  }
-
-  function quickToast(message, error) {
-    var el = q('#wf-quick-toast');
-    if (!el) {
-      el = make('div', 'wf-quick-toast');
-      el.id = 'wf-quick-toast';
-      document.body.appendChild(el);
-    }
-    el.textContent = message;
-    el.className = 'wf-quick-toast' + (error ? ' error' : '');
-    el.hidden = false;
-    clearTimeout(quickToast.timer);
-    quickToast.timer = setTimeout(function () { el.hidden = true; }, 4000);
-  }
-
-  function installCurrent() {
-    var d = state.drawer;
-    if (!d || d.busy) return;
-
-    d.busy = true;
-    var key = itemKey(d.item);
-    state.downloading[key] = true;
-    ui.installBtn.disabled = true;
-    ui.useBtn.disabled = true;
-    ui.installBtn.textContent = 'Installing...';
-    ui.line.className = 'wf-line';
-    ui.line.textContent = 'Downloading into projects\\myprojects...';
-
-    api('/api/download', {
-      method: 'POST',
-      body: JSON.stringify({
-        source: d.item.source,
-        page: d.item.page,
-        title: d.item.title,
-        thumb: d.item.thumb,
-        quality: d.quality
-      })
-    }).then(function (res) {
-      delete state.downloading[key];
-      state.saved[key] = true;
-      d.busy = false;
-      d.installedPath = res.path || '';
-      d.installedType = res.type || d.kind;
-      state.installed[d.item.page] = {
-        page: d.item.page,
-        source: d.item.source,
-        title: d.item.title,
-        thumb: d.item.thumb,
-        path: res.path,
-        folder: res.folder,
-        type: d.installedType
-      };
-      renderShelf();
-      markCardSaved(d.card);
-      ui.installBtn.disabled = false;
-      ui.installBtn.textContent = 'Reinstall';
-      ui.useBtn.disabled = !d.installedPath;
-      ui.line.className = 'wf-line ok';
-      ui.line.textContent = (res.existing ? 'Already installed' : 'Installed') +
-        ' - ' + (res.type === 'scene' ? 'scene' : 'video') +
-        ' - ' + (res.mb != null ? res.mb + ' MB' : res.name || '');
-      showReloadButton(true);
-      log('installed', res.name, res.mb, res.type);
-    }).catch(function (err) {
-      delete state.downloading[key];
-      d.busy = false;
-      ui.installBtn.disabled = false;
-      ui.installBtn.textContent = d.installedPath ? 'Reinstall' : 'Install';
-      ui.useBtn.disabled = !d.installedPath;
-      ui.line.className = 'wf-line error';
-      ui.line.textContent = err.message;
-      log('install failed', d.item.title, err.message);
-    });
-  }
-
-  function useCurrent() {
-    var d = state.drawer;
-    if (!d || d.busy || !d.installedPath) return;
-
-    d.busy = true;
-    ui.installBtn.disabled = true;
-    ui.useBtn.disabled = true;
-    ui.useBtn.textContent = 'Applying...';
-    ui.line.className = 'wf-line';
-    ui.line.textContent = 'Asking Wallpaper Engine to apply it...';
-
-    api('/api/use', {
-      method: 'POST',
-      body: JSON.stringify({ path: d.installedPath })
-    }).then(function () {
-      d.busy = false;
-      d.applied = true;
-      ui.installBtn.disabled = false;
-      ui.useBtn.disabled = false;
-      ui.useBtn.textContent = 'Applied';
-      ui.line.className = 'wf-line ok';
-      ui.line.textContent = 'Applied to your desktop.';
-    }).catch(function (err) {
-      d.busy = false;
-      ui.installBtn.disabled = false;
-      ui.useBtn.disabled = false;
-      ui.useBtn.textContent = 'Use wallpaper';
-      ui.line.className = 'wf-line error';
-      ui.line.textContent = err.message;
-      log('use failed', err.message);
-    });
+    // Poster-only: never play video here (WE CEF crashes on <video>).
+    directPreview(d.item)
+      .then(applyPreview)
+      .catch(function (err) {
+        log('direct preview failed, falling back to helper', err.message);
+        return api('/api/preview?source=' + encodeURIComponent(d.item.source) + '&page=' + encodeURIComponent(d.item.page))
+          .then(applyPreview)
+          .catch(previewFailed);
+      });
   }
 
   function closePreview() {
-    var d = state.drawer;
+    var card = state.drawer && state.drawer.card;
     state.drawer = null;
-    var selected = qa('#wf-free-grid .wf-card.wf-selected');
+    var selected = qa('.wf-card.wf-selected', grid);
     for (var i = 0; i < selected.length; i++) selected[i].classList.remove('wf-selected');
-    var shelfTiles = qa('#wf-installed-strip .wf-shelf-tile.wf-shelf-selected');
-    for (var j = 0; j < shelfTiles.length; j++) shelfTiles[j].classList.remove('wf-shelf-selected');
-    showPanelEmpty();
-    if (d && d.card && document.documentElement.contains(d.card)) {
-      try { d.card.focus(); } catch (e) { }
+    if (panelEl) showPanelEmpty();
+    if (card && card.focus) {
+      try { card.focus(); } catch (e) { }
     }
   }
 
@@ -1406,143 +1010,13 @@
     openPreview(items[0], q('.wf-card', grid));
   }
 
-  // ---------------------------------------------------------------- library
-
-  function normalizeTitle(value) {
-    return String(value || '').toLowerCase().replace(/\s+/g, ' ').trim();
-  }
-
-  function isInstalled(item) {
-    if (!item) return false;
-    if (state.installed[item.page]) return true;
-    if (state.saved[itemKey(item)]) return true;
-    var title = normalizeTitle(item.title);
-    for (var i = 0; i < state.libraryFiles.length; i++) {
-      var file = state.libraryFiles[i];
-      if (file === title || file === title + '.mp4') return true;
-    }
-    return false;
-  }
-
-  function shelfItem(entry) {
-    return {
-      title: entry.title || 'Untitled wallpaper',
-      source: entry.source || 'free',
-      page: entry.page || '',
-      thumb: entry.thumb || '',
-      index: -1
-    };
-  }
-
-  function renderShelf() {
-    var strip = q('#wf-installed-strip');
-    if (!strip) return;
-    var entries = Object.keys(state.installed).map(function (key) { return state.installed[key]; });
-    strip.innerHTML = '';
-    strip.appendChild(make('div', 'wf-shelf-head', 'Installed free wallpapers (' + entries.length + ')'));
-    if (!entries.length) {
-      strip.appendChild(make('div', 'wf-shelf-empty', 'Nothing installed yet. Use Install on any card.'));
-      return;
-    }
-
-    var row = make('div', 'wf-shelf-row');
-    entries.forEach(function (entry) {
-      var tile = make('div', 'wf-shelf-tile');
-      tile.setAttribute('role', 'button');
-      tile.setAttribute('tabindex', '0');
-      tile.setAttribute('data-page', entry.page || '');
-      tile.title = entry.title || 'Untitled wallpaper';
-      if (state.drawer && state.drawer.item.page === entry.page) tile.classList.add('wf-shelf-selected');
-
-      if (entry.thumb) {
-        var thumb = make('div', 'wf-shelf-thumb');
-        thumb.style.backgroundImage = 'url("' + thumbUrl(entry.thumb).replace(/"/g, '%22') + '")';
-        tile.appendChild(thumb);
-      }
-      else {
-        tile.classList.add('wf-noimg');
-        tile.appendChild(make('span', 'fas fa-image wf-shelf-fallback'));
-      }
-      tile.appendChild(make('div', 'wf-shelf-shade'));
-      tile.appendChild(make('div', 'wf-shelf-name', entry.title || 'Untitled wallpaper'));
-      tile.appendChild(make('div', 'wf-shelf-type', entry.type === 'scene' ? 'Scene' : 'Video'));
-
-      var useBtn = make('button', 'wf-shelf-use', 'Use');
-      useBtn.type = 'button';
-      useBtn.title = entry.path ? 'Apply this wallpaper' : 'Install it again to apply';
-      if (!entry.path) useBtn.disabled = true;
-      useBtn.addEventListener('click', function (ev) {
-        ev.preventDefault();
-        ev.stopPropagation();
-        if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
-        if (useBtn.disabled) return;
-        useBtn.disabled = true;
-        useBtn.textContent = '...';
-        api('/api/use', {
-          method: 'POST',
-          body: JSON.stringify({ path: entry.path })
-        }).then(function () {
-          useBtn.textContent = 'Applied';
-          quickToast((entry.title || 'Wallpaper') + ' is now your desktop wallpaper.');
-          setTimeout(function () {
-            if (useBtn.textContent === 'Applied') {
-              useBtn.disabled = false;
-              useBtn.textContent = 'Use';
-            }
-          }, 2000);
-        }).catch(function (err) {
-          useBtn.disabled = false;
-          useBtn.textContent = 'Use';
-          quickToast(err.message, true);
-          log('shelf use failed', entry.title, err.message);
-        });
-      });
-      tile.appendChild(useBtn);
-
-      function selectTile() {
-        openPreview(shelfItem(entry), null);
-      }
-      tile.addEventListener('click', selectTile);
-      tile.addEventListener('keydown', function (ev) {
-        if (ev.key === 'Enter' || ev.key === ' ') {
-          ev.preventDefault();
-          selectTile();
-        }
-      });
-
-      row.appendChild(tile);
-    });
-    strip.appendChild(row);
-  }
-
-  function hydrateLibrary() {
-    api('/api/library?t=' + Date.now()).then(function (data) {
-      var map = {};
-      (data.entries || []).forEach(function (entry) {
-        if (entry && entry.page) map[entry.page] = entry;
-      });
-      state.installed = map;
-      state.libraryFiles = (data.files || []).map(normalizeTitle);
-      if (state.active) {
-        syncOpenPreviewInstalled();
-        render();
-        renderShelf();
-        showReloadButton(hasSaved());
-      }
-    }).catch(function (err) {
-      log('library failed', err.message);
-    });
-  }
-
-  // ---------------------------------------------------------------- entry / exit
 
   function fireInput(input) {
-    try {
-      var event = document.createEvent('HTMLEvents');
-      event.initEvent('input', true, false);
-      input.dispatchEvent(event);
-    }
-    catch (e) { }
+    if (!input) return;
+    var ev;
+    try { ev = new Event('input', { bubbles: true }); }
+    catch (e) { ev = document.createEvent('Event'); ev.initEvent('input', true, false); }
+    input.dispatchEvent(ev);
   }
 
   function setInputValue(input, value) {
@@ -1614,12 +1088,9 @@
     if (grid) {
       if (layoutEl) layoutEl.style.display = '';
       grid.style.display = '';
-      grid.scrollTop = 0;
+      scrollGridTop();
       copyHostClasses();
     }
-    renderShelf();
-    ensureReloadButton();
-    showReloadButton(hasSaved());
 
     var input = q('#browseSearchFilterText');
     if (input) {
@@ -1639,12 +1110,11 @@
       loadTrending(false);
     }
 
-    hydrateLibrary();
     log('free discover opened');
   }
 
   function recentlyEntered() {
-    return state.active && state.enteredAt && (Date.now() - state.enteredAt) < 2500;
+    return state.enteredAt && (Date.now() - state.enteredAt < 2500);
   }
 
   function exitFreeMode() {
@@ -1655,7 +1125,6 @@
     if (discoverTab) discoverTab.classList.remove('wf-discover-tab');
     if (layoutEl) layoutEl.style.display = 'none';
     if (grid) grid.style.display = 'none';
-    if (reloadWrap) reloadWrap.style.display = 'none';
 
     var input = q('#browseSearchFilterText');
     if (input) {
@@ -1670,7 +1139,6 @@
     log('free discover closed');
   }
 
-  // ---------------------------------------------------------------- native events
 
   function onDocumentClick(event) {
     var target = event.target;
@@ -1785,9 +1253,6 @@
       search: runSearch,
       preview: openPreview,
       closePreview: closePreview,
-      install: installCurrent,
-      use: useCurrent,
-      hydrate: hydrateLibrary,
       state: state,
       render: render
     };
