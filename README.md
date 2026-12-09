@@ -133,6 +133,8 @@ wallpaper-finder\
 - Installed state is remembered in `.cache\library.json`; missing records are rebuilt from
   `myprojects` on startup, so deleting the cache only loses icons/source links. The injected
   Installed tab re-registers the library after each Wallpaper Engine restart.
+- Incomplete videos (an MP4/MOV without a `moov` atom) are hidden from Installed instead of
+  showing a blank card and broken preview. The files stay in `myprojects` untouched.
 - The server listens on `localhost` only and only fetches from the four supported sites.
 - Scene packages and videos are both supported now. The crash fix
   (`wallpaper-engine-wake-crash-fix`) is unrelated and untouched by this tool.

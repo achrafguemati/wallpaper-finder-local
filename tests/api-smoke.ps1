@@ -217,7 +217,12 @@ try {
     $dir = [string]$st.myprojects
     if (-not $dir -or -not (Test-Path -LiteralPath $dir)) { throw "myprojects missing: $dir" }
     $probe = Join-Path $dir 'Smoke Library Probe.mp4'
-    [IO.File]::WriteAllBytes($probe, (New-Object byte[] 2048))
+    Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue
+    $ffmpeg = (Get-Command ffmpeg.exe -ErrorAction SilentlyContinue).Source
+    if (-not $ffmpeg) { throw 'ffmpeg not found (needed to create a valid probe video)' }
+    & $ffmpeg -hide_banner -loglevel error -f lavfi -i 'color=c=black:s=64x64:d=0.2' `
+        -c:v libx264 -pix_fmt yuv420p -movflags +faststart -y $probe 2>$null | Out-Null
+    if (-not (Test-Path -LiteralPath $probe)) { throw 'could not create probe video' }
     try {
         $lib = Invoke-RestMethod -Uri "$base/api/library" -Method Get -TimeoutSec 60
         $probeFull = [IO.Path]::GetFullPath($probe)
@@ -234,6 +239,29 @@ try {
     }
 }
 catch { $failures.Add("library reconciliation: $($_.Exception.Message)") }
+
+# library hides broken videos that cannot play (blank cards in Installed)
+try {
+    $st = Invoke-RestMethod -Uri "$base/api/status" -Method Get -TimeoutSec 30
+    $dir = [string]$st.myprojects
+    if (-not $dir -or -not (Test-Path -LiteralPath $dir)) { throw "myprojects missing: $dir" }
+    $bad = Join-Path $dir 'Smoke Broken Probe.mp4'
+    [IO.File]::WriteAllBytes($bad, (New-Object byte[] 2048))
+    try {
+        $lib = Invoke-RestMethod -Uri "$base/api/library" -Method Get -TimeoutSec 60
+        $badFull = [IO.Path]::GetFullPath($bad)
+        $entry = @($lib.entries | Where-Object {
+            $_.path -and ([IO.Path]::GetFullPath([string]$_.path) -eq $badFull)
+        }) | Select-Object -First 1
+        if ($entry) { throw 'broken video still listed' }
+        if ([int]$lib.skippedInvalid -lt 1) { throw 'skippedInvalid not reported' }
+        Write-Host 'PASS library hides broken videos' -ForegroundColor Green
+    }
+    finally {
+        Remove-Item -LiteralPath $bad -Force -ErrorAction SilentlyContinue
+    }
+}
+catch { $failures.Add("broken video filter: $($_.Exception.Message)") }
 
 if ($failures.Count -gt 0) {
     Write-Host ''

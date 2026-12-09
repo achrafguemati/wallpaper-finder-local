@@ -54,7 +54,7 @@
 
   var CHUNK_SIZE = 100;
   var WEBM_STALL_MS = 6000;
-  var LIBRARY_CACHE_KEY = 'wf.library.v5';
+  var LIBRARY_CACHE_KEY = 'wf.library.v6';
   var webmTimer = 0;
 
   var styleEl = null;
@@ -1978,6 +1978,11 @@
       var rawType = String(data.type || (data.entry && data.entry.type) || 'video').toLowerCase();
       var nativeType = rawType === 'scene' ? 'Scene' : 'Video';
       var thumb = thumbUrl(item.thumb || (data.entry && data.entry.thumb) || '');
+      var installedAt = Date.parse(
+        data.installedAt || (data.entry && data.entry.installedAt) || item.installedAt || ''
+      );
+      if (!isFinite(installedAt)) installedAt = Date.now();
+      var installedStamp = Math.floor(installedAt / 1000);
       var entry = {
         file: file,
         title: data.title || item.title || 'Untitled wallpaper',
@@ -1990,7 +1995,8 @@
         type: nativeType,
         typelabel: rawType === 'scene' ? 'ui_workshop_tags_local_scene' : 'ui_workshop_tags_local_video',
         filesize: Math.round((Number(data.mb) || 0) * 1048576),
-        subscriptiondate: 0,
+        subscriptiondate: installedStamp,
+        updatedate: installedStamp,
         favorite: false,
         rating: 0,
         requestedThumbnail: !!thumb
@@ -2011,6 +2017,8 @@
             existing.typelabel = entry.typelabel;
             existing.tags = entry.tags;
             existing.filesize = entry.filesize;
+            existing.subscriptiondate = entry.subscriptiondate;
+            existing.updatedate = entry.updatedate;
             existing.requestedThumbnail = !!thumb;
             if (thumb) {
               existing.preview = thumb;

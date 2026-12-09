@@ -28,6 +28,8 @@ $MyProjects  = Join-Path $WeRoot 'projects\myprojects'
 $WeExe       = Join-Path $WeRoot 'wallpaper64.exe'
 $FfmpegExe   = $null
 try { $FfmpegExe = (Get-Command ffmpeg.exe -ErrorAction Stop).Source } catch { }
+# path|size|mtime -> whether the file is a complete MP4/MOV
+$script:VideoValidity = @{}
 
 if (-not (Test-Path -LiteralPath $CacheDir)) {
     New-Item -ItemType Directory -Path $CacheDir -Force | Out-Null
@@ -174,6 +176,49 @@ function Get-CoverFile {
     catch { return $null }
 }
 
+function Test-VideoPlayable {
+    param([string]$Path)
+
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $false }
+    if ($Path -notmatch '\.(mp4|mov)$') { return $true }
+
+    try {
+        if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
+        $item = Get-Item -LiteralPath $Path
+        $key = $Path.ToLowerInvariant() + '|' + $item.Length + '|' + $item.LastWriteTimeUtc.Ticks
+        if ($script:VideoValidity.ContainsKey($key)) {
+            return [bool]$script:VideoValidity[$key]
+        }
+
+        # A complete MP4/MOV must contain both ftyp and moov. Broken downloads
+        # (the usual cause of blank Installed cards) have ftyp + mdat but no
+        # moov. Reading only the head and tail keeps this fast: ffprobe takes
+        # ~1s per file and would freeze the library for a minute and a half.
+        $valid = $false
+        $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+        try {
+            $headLen = [int][Math]::Min(1048576, $item.Length)
+            $head = New-Object byte[] $headLen
+            if ($headLen -gt 0) { [void]$stream.Read($head, 0, $headLen) }
+
+            $tailLen = [int][Math]::Min(2097152, $item.Length)
+            $tail = New-Object byte[] $tailLen
+            if ($tailLen -gt 0) {
+                [void]$stream.Seek(-$tailLen, [IO.SeekOrigin]::End)
+                [void]$stream.Read($tail, 0, $tailLen)
+            }
+
+            $probe = [Text.Encoding]::ASCII.GetString($head) + [Text.Encoding]::ASCII.GetString($tail)
+            $valid = $probe.Contains('ftyp') -and $probe.Contains('moov')
+        }
+        finally { $stream.Dispose() }
+
+        $script:VideoValidity[$key] = $valid
+        return $valid
+    }
+    catch { return $false }
+}
+
 function Get-Library {
     $entries = @()
     if (Test-Path -LiteralPath $LibraryFile) {
@@ -184,6 +229,21 @@ function Get-Library {
         catch { }
     }
     $entries = @($entries | Where-Object { $_.path -and (Test-Path -LiteralPath ([string]$_.path)) })
+
+    # Hide broken/unfinished videos from Installed. They cannot render a cover
+    # or play, so listing them only creates blank cards.
+    $skippedInvalid = 0
+    $playableEntries = New-Object System.Collections.Generic.List[object]
+    foreach ($entry in $entries) {
+        $entryPath = [string]$entry.path
+        if ([string]$entry.type -ne 'scene' -and $entryPath -match '\.(mp4|mov)$' -and
+            -not (Test-VideoPlayable $entryPath)) {
+            $skippedInvalid++
+            continue
+        }
+        $playableEntries.Add($entry)
+    }
+    $entries = $playableEntries.ToArray()
 
     # Add real on-disk sizes so the detail rail can show them after a reload.
     $entries = @($entries | ForEach-Object {
@@ -227,8 +287,9 @@ function Get-Library {
         $extra = New-Object System.Collections.Generic.List[object]
 
         foreach ($file in @(Get-ChildItem -LiteralPath $MyProjects -File -Filter '*.mp4' -ErrorAction SilentlyContinue)) {
-            $files.Add($file.Name)
             $full = $file.FullName
+            if (-not (Test-VideoPlayable $full)) { $skippedInvalid++; continue }
+            $files.Add($file.Name)
             if ($known.ContainsKey($full)) { continue }
             $known[$full] = $true
             $title = Format-LibraryTitle ([IO.Path]::GetFileNameWithoutExtension($file.Name))
@@ -271,9 +332,10 @@ function Get-Library {
     }
 
     [pscustomobject]@{
-        ok      = $true
-        entries = @($entries)
-        files   = @($files)
+        ok             = $true
+        entries        = @($entries)
+        files          = @($files)
+        skippedInvalid = $skippedInvalid
     }
 }
 
@@ -1408,7 +1470,7 @@ try {
                         if (-not $coverFull.StartsWith($rootFull, [StringComparison]::OrdinalIgnoreCase)) {
                             Send-Bytes $ctx ([byte[]]@()) 'text/plain' 400
                         }
-                        else { $coverFile = Get-CoverFile $coverFull }
+                        elseif (Test-VideoPlayable $coverFull) { $coverFile = Get-CoverFile $coverFull }
                     }
                     catch { }
                 }
