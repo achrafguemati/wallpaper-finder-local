@@ -99,6 +99,19 @@ function Get-SafeName {
     $safe
 }
 
+function Format-LibraryTitle {
+    param([string]$Raw)
+    $title = [string]$Raw
+    $title = ($title -replace '\.\d{3,4}x\d{3,4}$', '').Trim()
+    $title = $title -replace '[_-]+', ' '
+    if ($title -cmatch '^[a-z0-9 .,''!()+]+$') {
+        $title = (Get-Culture).TextInfo.ToTitleCase($title)
+    }
+    $title = $title -replace '\s{2,}', ' '
+    if ([string]::IsNullOrWhiteSpace($title)) { return [string]$Raw }
+    $title.Trim()
+}
+
 function Get-Library {
     $entries = @()
     if (Test-Path -LiteralPath $LibraryFile) {
@@ -116,7 +129,13 @@ function Get-Library {
         $mb = $null
         try {
             $entryPath = [string]$entry.path
-            if (Test-Path -LiteralPath $entryPath -PathType Leaf) {
+            if ([string]$entry.type -eq 'scene' -or $entryPath -match '\\project\.json$') {
+                $folder = if ($entry.folder) { [string]$entry.folder } else { Split-Path -Parent $entryPath }
+                $sum = (Get-ChildItem -LiteralPath $folder -Recurse -File -ErrorAction SilentlyContinue |
+                    Measure-Object -Property Length -Sum).Sum
+                if ($sum) { $mb = [math]::Round($sum / 1MB, 1) }
+            }
+            elseif (Test-Path -LiteralPath $entryPath -PathType Leaf) {
                 $mb = [math]::Round((Get-Item -LiteralPath $entryPath).Length / 1MB, 1)
             }
             elseif (Test-Path -LiteralPath (Join-Path $entryPath 'project.json')) {
@@ -132,14 +151,57 @@ function Get-Library {
 
     $files = New-Object System.Collections.Generic.List[string]
     if (Test-Path -LiteralPath $MyProjects) {
+        # The Installed tab must survive a restart and older downloads that were
+        # never recorded in library.json. Rebuild entries from disk, keyed by
+        # path so real source metadata still wins.
+        $known = @{}
+        foreach ($entry in $entries) {
+            try { $known[[IO.Path]::GetFullPath([string]$entry.path)] = $true } catch { }
+        }
+        $extra = New-Object System.Collections.Generic.List[object]
+
         foreach ($file in @(Get-ChildItem -LiteralPath $MyProjects -File -Filter '*.mp4' -ErrorAction SilentlyContinue)) {
             $files.Add($file.Name)
+            $full = $file.FullName
+            if ($known.ContainsKey($full)) { continue }
+            $known[$full] = $true
+            $title = Format-LibraryTitle ([IO.Path]::GetFileNameWithoutExtension($file.Name))
+            if ([string]::IsNullOrWhiteSpace($title)) { $title = $file.Name }
+            $extra.Add([pscustomobject]@{
+                page        = 'local:file:' + $file.Name.ToLowerInvariant()
+                source      = 'local'
+                title       = $title
+                path        = $full
+                folder      = $MyProjects
+                type        = 'video'
+                thumb       = ''
+                installedAt = $file.LastWriteTimeUtc.ToString('o')
+                mb          = [math]::Round($file.Length / 1MB, 1)
+            })
         }
+
         foreach ($folder in @(Get-ChildItem -LiteralPath $MyProjects -Directory -ErrorAction SilentlyContinue)) {
-            if (Test-Path -LiteralPath (Join-Path $folder.FullName 'project.json')) {
-                $files.Add($folder.Name)
-            }
+            $project = Join-Path $folder.FullName 'project.json'
+            if (-not (Test-Path -LiteralPath $project)) { continue }
+            $files.Add($folder.Name)
+            if ($known.ContainsKey($project)) { continue }
+            $known[$project] = $true
+            $sum = (Get-ChildItem -LiteralPath $folder.FullName -Recurse -File -ErrorAction SilentlyContinue |
+                Measure-Object -Property Length -Sum).Sum
+            $mb = if ($sum) { [math]::Round($sum / 1MB, 1) } else { $null }
+            $extra.Add([pscustomobject]@{
+                page        = 'local:scene:' + $folder.Name.ToLowerInvariant()
+                source      = 'local'
+                title       = $folder.Name
+                path        = $project
+                folder      = $folder.FullName
+                type        = 'scene'
+                thumb       = ''
+                installedAt = $folder.LastWriteTimeUtc.ToString('o')
+                mb          = $mb
+            })
         }
+        foreach ($added in $extra) { $entries += $added }
     }
 
     [pscustomobject]@{
@@ -148,6 +210,7 @@ function Get-Library {
         files   = @($files)
     }
 }
+
 
 function Save-LibraryEntry {
     param($Entry)
@@ -163,9 +226,10 @@ function Save-LibraryEntry {
     }
 
     $key = [string]$Entry.page
-    if ($key) {
-        $entries = @($entries | Where-Object { [string]$_.page -ne $key })
-    }
+    $savedPath = [string]$Entry.path
+    $entries = @($entries | Where-Object {
+        ([string]$_.page -ne $key) -and (-not $savedPath -or ([string]$_.path -ne $savedPath))
+    })
     $entries += [pscustomobject]@{
         page        = [string]$Entry.page
         source      = [string]$Entry.source

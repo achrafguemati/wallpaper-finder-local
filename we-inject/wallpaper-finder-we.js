@@ -34,6 +34,7 @@
     req: 0,
     drawer: null,
     installed: {},
+    libraryEntries: [],
     sortLabel: '',
     sortDesc: false,
     placeholder: '',
@@ -53,6 +54,7 @@
 
   var CHUNK_SIZE = 100;
   var WEBM_STALL_MS = 6000;
+  var LIBRARY_CACHE_KEY = 'wf.library.v5';
   var webmTimer = 0;
 
   var styleEl = null;
@@ -1935,7 +1937,39 @@
     return String(value || '').replace(/\\/g, '/');
   }
 
-  function registerInstalled(item, data) {
+  function nativeFileName(value) {
+    var path = nativePath(value).toLowerCase();
+    var slash = path.lastIndexOf('/');
+    return slash >= 0 ? path.slice(slash + 1) : path;
+  }
+
+  function sameNativeFile(a, b) {
+    var left = nativePath(a).toLowerCase();
+    var right = nativePath(b).toLowerCase();
+    if (!left || !right) return false;
+    if (left === right) return true;
+    var name = nativeFileName(left);
+    // project.json is used by every scene project; only an exact path match
+    // is safe for scenes.
+    if (!name || name === 'project.json') return false;
+    return name === nativeFileName(right);
+  }
+
+  function applyNativeBrowseScope() {
+    var scope = null;
+    try {
+      var el = q('.browseWallpaperGridParent') || q('.browseWallpaperSearchContainer') || document.body;
+      scope = window.angular && window.angular.element(el).scope();
+    } catch (e) { }
+    if (scope) {
+      try {
+        if (scope.$applyAsync) scope.$applyAsync(function () { });
+        else if (scope.$apply) scope.$apply();
+      } catch (e) { log('installed push apply failed', e.message); }
+    }
+  }
+
+  function registerInstalled(item, data, quiet) {
     try {
       var ctrl = window.browseWallpapersCtrl;
       if (!ctrl || !item || !data) return false;
@@ -1961,29 +1995,43 @@
         rating: 0,
         requestedThumbnail: true
       };
-      function pushUnique(list) {
-        if (!list) return;
+      function mergeEntry(list) {
+        if (!list) return false;
+        var first = -1;
         for (var i = 0; i < list.length; i++) {
-          if (list[i] && nativePath(list[i].file) === file) return;
+          if (!list[i] || !sameNativeFile(list[i].file, file)) continue;
+          if (first < 0) {
+            first = i;
+            var existing = list[i];
+            existing.title = entry.title || existing.title;
+            existing.local = true;
+            existing.localAndExternal = true;
+            existing.status = 'installed';
+            existing.type = entry.type;
+            existing.typelabel = entry.typelabel;
+            existing.tags = entry.tags;
+            existing.filesize = entry.filesize;
+            if (thumb) {
+              existing.preview = thumb;
+              existing.previewsmall = thumb;
+            }
+          } else {
+            list.splice(i, 1);
+            i--;
+          }
         }
+        if (first >= 0) return false;
         list.unshift(entry);
+        return true;
       }
-      pushUnique(ctrl.wallpapers);
-      pushUnique(ctrl.sortedWallpapersPrePagination);
-      pushUnique(ctrl.sortedWallpapers);
-      var scope = null;
-      try {
-        var el = q('.browseWallpaperGridParent') || q('.browseWallpaperSearchContainer') || document.body;
-        scope = window.angular && window.angular.element(el).scope();
-      } catch (e) { }
-      if (scope) {
-        try {
-          if (scope.$applyAsync) scope.$applyAsync(function () { });
-          else if (scope.$apply) scope.$apply();
-        } catch (e) { log('installed push apply failed', e.message); }
+      var pushed = mergeEntry(ctrl.wallpapers);
+      mergeEntry(ctrl.sortedWallpapersPrePagination);
+      mergeEntry(ctrl.sortedWallpapers);
+      if (!quiet) {
+        applyNativeBrowseScope();
+        log('registered installed wallpaper', entry.title, file);
       }
-      log('registered installed wallpaper', entry.title, file);
-      return true;
+      return pushed;
     } catch (err) {
       log('register installed failed', err.message);
       return false;
@@ -2101,15 +2149,61 @@
       });
   }
 
+  function registerLibraryEntries() {
+    var ctrl = window.browseWallpapersCtrl;
+    if (!ctrl) return false;
+    var entries = state.libraryEntries || [];
+    var added = 0;
+    for (var i = 0; i < entries.length; i++) {
+      var entry = entries[i];
+      // Wallpaper Engine already discovers scene folders that contain a
+      // project.json. Re-adding those would duplicate them in Installed.
+      if (entry && String(entry.type || '').toLowerCase() === 'scene') continue;
+      if (registerInstalled(entry, entry, true)) added++;
+    }
+    if (added) {
+      if (typeof ctrl.sortWallpapers === 'function') ctrl.sortWallpapers();
+      log('registered local library', added, 'videos');
+    }
+    if (entries.length) applyNativeBrowseScope();
+    return true;
+  }
+
+  function saveLibraryCache(entries) {
+    try {
+      window.localStorage.setItem(LIBRARY_CACHE_KEY, JSON.stringify(entries || []));
+    } catch (e) { log('library cache write failed', e.message); }
+  }
+
+  function loadLibraryCache() {
+    try {
+      var raw = window.localStorage.getItem(LIBRARY_CACHE_KEY);
+      if (!raw) return;
+      var entries = JSON.parse(raw);
+      if (!entries || !entries.length) return;
+      state.libraryEntries = entries;
+      var map = {};
+      for (var i = 0; i < entries.length; i++) {
+        if (entries[i] && entries[i].page) map[entries[i].page] = entries[i];
+      }
+      if (!Object.keys(state.installed).length) state.installed = map;
+      registerLibraryEntries();
+      log('loaded local library cache', entries.length);
+    } catch (e) { log('library cache read failed', e.message); }
+  }
+
   function hydrateLibrary() {
     api('/api/library')
       .then(function (data) {
         var map = {};
         var entries = (data && data.entries) || [];
+        state.libraryEntries = entries;
+        saveLibraryCache(entries);
         for (var i = 0; i < entries.length; i++) {
           if (entries[i] && entries[i].page) map[entries[i].page] = entries[i];
         }
         state.installed = map;
+        registerLibraryEntries();
         var d = state.drawer;
         if (d) {
           var entry = map[d.item.page];
@@ -2123,6 +2217,17 @@
         for (var ci = 0; ci < cards.length; ci++) syncCardInstalled(cards[ci]);
       })
       .catch(function (err) { log('library failed', err.message); });
+  }
+
+  function hydrateLibraryWhenReady(attempt) {
+    attempt = attempt || 0;
+    if (window.browseWallpapersCtrl) {
+      hydrateLibrary();
+      return;
+    }
+    if (attempt < 60) {
+      setTimeout(function () { hydrateLibraryWhenReady(attempt + 1); }, 250);
+    }
   }
   function enterFreeMode(tab) {
     if (state.active) return;
@@ -2232,6 +2337,7 @@
         enterFreeMode(tab);
         return;
       }
+      if (!registerLibraryEntries() || !state.libraryEntries.length) hydrateLibrary();
       if (state.active) {
         if (!event.isTrusted) {
           // The native UI programmatically clicks Installed while the browse
@@ -2355,6 +2461,14 @@
     document.addEventListener('keydown', onDocumentKeyDown, true);
 
     window.addEventListener('hashchange', onHashChange);
+
+    // Native Installed only knows about local projects it scanned itself.
+    // Rehydrate our library into its controller on every UI start so video
+    // wallpapers survive a restart even if Discover is never opened.
+    loadLibraryCache();
+    setTimeout(function () { hydrateLibraryWhenReady(0); }, 300);
+    setTimeout(function () { if (state.libraryEntries.length) registerLibraryEntries(); }, 2500);
+    setTimeout(function () { if (state.libraryEntries.length) registerLibraryEntries(); }, 6000);
 
     window.__wf = {
       enter: enterFreeMode,

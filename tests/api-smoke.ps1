@@ -211,6 +211,30 @@ if ($DownloadVideo) {
     catch { $failures.Add("moewalls download: $($_.Exception.Message)") }
 }
 
+# library reconciles installed files that were never recorded in library.json
+try {
+    $st = Invoke-RestMethod -Uri "$base/api/status" -Method Get -TimeoutSec 30
+    $dir = [string]$st.myprojects
+    if (-not $dir -or -not (Test-Path -LiteralPath $dir)) { throw "myprojects missing: $dir" }
+    $probe = Join-Path $dir 'Smoke Library Probe.mp4'
+    [IO.File]::WriteAllBytes($probe, (New-Object byte[] 2048))
+    try {
+        $lib = Invoke-RestMethod -Uri "$base/api/library" -Method Get -TimeoutSec 60
+        $probeFull = [IO.Path]::GetFullPath($probe)
+        $entry = @($lib.entries | Where-Object {
+            $_.path -and ([IO.Path]::GetFullPath([string]$_.path) -eq $probeFull)
+        }) | Select-Object -First 1
+        if (-not $entry) { throw 'installed file missing from library entries' }
+        elseif ($entry.type -ne 'video') { throw "type=$($entry.type)" }
+        elseif (-not $entry.page) { throw 'synthetic entry missing page key' }
+        Write-Host 'PASS library reconciles disk files' -ForegroundColor Green
+    }
+    finally {
+        Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue
+    }
+}
+catch { $failures.Add("library reconciliation: $($_.Exception.Message)") }
+
 if ($failures.Count -gt 0) {
     Write-Host ''
     foreach ($f in $failures) { Write-Host "FAIL $f" -ForegroundColor Red }

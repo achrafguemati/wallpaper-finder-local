@@ -130,7 +130,9 @@ wallpaper-finder\
 - DesktopHut scene packages are extracted, their `project.json` title is set to the feed title,
   and a `preview.jpg` is created from the package artwork so Wallpaper Engine shows them correctly.
 - Thumbnails are proxied and cached in `.cache\thumbs` (safe to delete; it refills itself).
-- Installed state is remembered in `.cache\library.json`; deleting it only clears the saved icons.
+- Installed state is remembered in `.cache\library.json`; missing records are rebuilt from
+  `myprojects` on startup, so deleting the cache only loses icons/source links. The injected
+  Installed tab re-registers the library after each Wallpaper Engine restart.
 - The server listens on `localhost` only and only fetches from the four supported sites.
 - Scene packages and videos are both supported now. The crash fix
   (`wallpaper-engine-wake-crash-fix`) is unrelated and untouched by this tool.
