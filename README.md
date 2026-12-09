@@ -31,12 +31,21 @@ Discover feeds are cached for 10 minutes; `refresh` bypasses the cache.
 The same free feed can appear inside Wallpaper Engine's own **Discover** tab, using WE's native
 tabs, search box, sort control and wallpaper cards. No Steam account is needed.
 
+The free feed uses the same layout as the native **Installed** page: a card grid on the left with
+numbered pagination underneath, a persistent preview panel on the right (poster, title, source,
+type, quality pills, **Install**, **Use**, and a link to the source page), and a shelf along the
+bottom with the wallpapers you have installed from free sources — click a shelf tile to preview
+it, or **Use** to apply it straight from the shelf. The first card is selected automatically when
+the feed loads or changes page; the panel's `×` clears the selection. Page 2+ of Trending and of
+each topic feed the next batch of cards without repeating earlier pages; search results paginate
+the same way (page 2+ comes from DesktopHut, since MotionBGS search has no pagination).
+
 1. Leave `serve.ps1` running.
 2. Run **`we-inject\install.cmd`**.
 3. Restart Wallpaper Engine, then click **Discover**.
-4. Type in the native search box. Click a card to open the preview drawer: animated preview,
-   quality selector, **Install**, then **Use wallpaper** to apply it. Installed cards keep the
-   native save icon.
+4. Type in the native search box. Click a card to preview it in the panel: choose a quality,
+   **Install** it into `projects\myprojects`, then **Use wallpaper** to apply it. Installed cards
+   keep the native save icon and a quick **USE** button.
 
 The native **Mobile / Displays / Settings** row and the three source tabs stay visible in the
 free feed, and switching back to **Installed** or **Workshop** restores the original native
@@ -78,7 +87,7 @@ wallpaper-finder\
     uninstall.cmd    restore the original Wallpaper Engine UI
     wallpaper-finder-we.js  injected native Discover integration
   tests\
-    api-smoke.ps1    end-to-end API check
+    api-smoke.ps1    end-to-end API check (add -Pagination / -DownloadScene for the deep checks)
   .cache\
     library.json     installed-page manifest (safe to delete)
 ```
@@ -89,11 +98,11 @@ wallpaper-finder\
 |---|---|---|
 | `GET /api/status` | — | library path, video/scene counts, engine running |
 | `GET /api/thumb?u=<url>` | — | cached thumbnail for an allowed source |
-| `GET /api/discover?topic=<topic>` | — | `{topic, results, errors}` (add `&refresh=1` to bypass the cache) |
-| `POST /api/search` | `{q, source}` | `{results, errors}` |
+| `GET /api/discover?topic=<topic>&page=<n>` | — | `{topic, page, hasMore, results, errors}` (add `&refresh=1` to bypass the cache) |
+| `POST /api/search` | `{q, source, page}` | `{results, errors, page, hasMore}` |
 | `GET /api/preview?source=<s>&page=<url>` | — | `{kind, preview, poster, qualities}` |
-| `GET /api/library` | — | `{entries, files}` installed-page manifest |
-| `POST /api/download` | `{source, page, title, quality}` | `{ok, path, folder, name, type, mb, existing, entry}` |
+| `GET /api/library` | — | `{entries, files}` installed-page manifest; each entry carries a `thumb` URL when known |
+| `POST /api/download` | `{source, page, title, thumb, quality}` | `{ok, path, folder, name, type, mb, existing, entry}` (`thumb` is stored on the library entry) |
 | `POST /api/use` | `{path}` | applies the video or scene project through `wallpaper64.exe` |
 | `POST /api/reveal` | `{path}` | opens Explorer |
 | `POST /api/reload` | — | restarts Wallpaper Engine via `launcher.exe` so it re-scans `myprojects` |
