@@ -422,6 +422,170 @@ function Get-DesktophutTagPage {
     ConvertFrom-Desktophut (Invoke-Page $url)
 }
 
+function ConvertFrom-MoeWalls {
+    param([string]$Html)
+
+    $seen    = @{}
+    $results = New-Object System.Collections.Generic.List[object]
+
+    foreach ($m in [regex]::Matches($html, '(?s)<article[^>]*class="[^"]*entry-tpl-grid[^"]*"[^>]*>(.*?)</article>')) {
+        $block = $m.Groups[1].Value
+        $href  = [regex]::Match($block, 'href="(https://moewalls\.com/[^"]+)"').Groups[1].Value
+        if (-not $href -or $href -match '/page/\d+/?$') { continue }
+        if ($seen.ContainsKey($href)) { continue }
+        $title = [regex]::Match($block, 'title="([^"]+)"').Groups[1].Value
+        if (-not $title) { continue }
+        $seen[$href] = $true
+        $img = [regex]::Match($block, '(?:src|data-src)="([^"]+\.(?:jpg|jpeg|png|webp))"').Groups[1].Value
+        if (-not $img) { continue }
+        if ($img.StartsWith('/')) { $img = 'https://moewalls.com' + $img }
+        $results.Add([pscustomobject]@{
+            source = 'moewalls'
+            title  = $title.Trim()
+            page   = $href
+            thumb  = $img
+            kind   = 'video'
+        })
+    }
+    $results
+}
+
+function ConvertFrom-WallpaperWaifu {
+    param([string]$Html)
+
+    $seen    = @{}
+    $results = New-Object System.Collections.Generic.List[object]
+
+    foreach ($m in [regex]::Matches($html, '(?s)<article[^>]*class="[^"]*wall-grid-item[^"]*"[^>]*>(.*?)</article>')) {
+        $block = $m.Groups[1].Value
+        $href  = [regex]::Match($block, 'href="(https://wallpaperwaifu\.com/[^"]+)"').Groups[1].Value
+        if (-not $href -or $href -match '/page/\d+/?$') { continue }
+        if ($seen.ContainsKey($href)) { continue }
+        $title = [regex]::Match($block, 'title="([^"]+)"').Groups[1].Value
+        if (-not $title) { continue }
+        $seen[$href] = $true
+        $img = [regex]::Match($block, '(?:src|data-src)="([^"]+\.(?:jpg|jpeg|png|webp))"').Groups[1].Value
+        if (-not $img) { continue }
+        if ($img.StartsWith('/')) { $img = 'https://wallpaperwaifu.com' + $img }
+        $results.Add([pscustomobject]@{
+            source = 'wallpaperwaifu'
+            title  = $title.Trim()
+            page   = $href
+            thumb  = $img
+            kind   = 'video'
+        })
+    }
+    $results
+}
+
+function Get-MoeWallsSearchPage {
+    param([string]$Query, [int]$Page)
+    $q = [Uri]::EscapeDataString($Query)
+    if ($Page -le 1) { $url = "https://moewalls.com/?s=$q" }
+    else { $url = "https://moewalls.com/page/$Page/?s=$q" }
+    ConvertFrom-MoeWalls (Invoke-Page $url -Timeout 8)
+}
+
+function Get-WaifuSearchPage {
+    param([string]$Query, [int]$Page)
+    $q = [Uri]::EscapeDataString($Query)
+    if ($Page -le 1) { $url = "https://wallpaperwaifu.com/?s=$q" }
+    else { $url = "https://wallpaperwaifu.com/page/$Page/?s=$q" }
+    ConvertFrom-WallpaperWaifu (Invoke-Page $url -Timeout 8)
+}
+
+function Get-MoeWallsHome {
+    ConvertFrom-MoeWalls (Invoke-Page 'https://moewalls.com/' -Timeout 8)
+}
+
+function Get-WaifuHome {
+    ConvertFrom-WallpaperWaifu (Invoke-Page 'https://wallpaperwaifu.com/' -Timeout 8)
+}
+
+function Get-MoeWallsCategoryPage {
+    param([string]$Slug, [int]$Page)
+    if ($Page -le 1) { $url = "https://moewalls.com/$Slug/" }
+    else { $url = "https://moewalls.com/$Slug/page/$Page/" }
+    ConvertFrom-MoeWalls (Invoke-Page $url -Timeout 8)
+}
+
+function Get-WaifuCategoryPage {
+    param([string]$Slug, [int]$Page)
+    if ($Page -le 1) { $url = "https://wallpaperwaifu.com/$Slug/" }
+    else { $url = "https://wallpaperwaifu.com/$Slug/page/$Page/" }
+    ConvertFrom-WallpaperWaifu (Invoke-Page $url -Timeout 8)
+}
+
+function Merge-ManyFeeds {
+    param([object[]]$Feeds, [int]$Limit = 36)
+    $out  = New-Object System.Collections.Generic.List[object]
+    $seen = @{}
+    $max  = 0
+    foreach ($feed in $Feeds) { if ($feed.Count -gt $max) { $max = $feed.Count } }
+    for ($i = 0; $i -lt $max -and $out.Count -lt $Limit; $i++) {
+        foreach ($feed in $Feeds) {
+            if ($i -ge $feed.Count -or $out.Count -ge $Limit) { continue }
+            $url = [string]$feed[$i].page
+            if ($seen.ContainsKey($url)) { continue }
+            $seen[$url] = $true
+            $out.Add($feed[$i])
+        }
+    }
+    $out
+}
+
+function Get-SearchFeed {
+    param([string]$Query, [int]$Page = 1, [string[]]$Sources = @())
+
+    if ($Page -lt 1) { $Page = 1 }
+    if ($Page -gt 100) { $Page = 100 }
+
+    $all    = ($Sources -contains 'all')
+    $errors = New-Object System.Collections.Generic.List[string]
+    $motion = @()
+    $hut    = @()
+    $moe    = @()
+    $waifu  = @()
+
+    if (-not $all -or $Page -eq 1) {
+        try { $motion = @(Search-MotionBgs $Query) } catch { $errors.Add("motionbgs: $($_.Exception.Message)") }
+        $motion = @($motion | Select-Object -First 20)
+    }
+    try {
+        if ($Page -eq 1) { $hut = @(Search-Desktophut $Query) }
+        else { $hut = @(Get-DesktophutSearchPage $Query $Page) }
+    }
+    catch { $errors.Add("desktophut: $($_.Exception.Message)") }
+    $hut = @($hut | Select-Object -First 16)
+
+    if ($all) {
+        try { $moe = @(Get-MoeWallsSearchPage $Query $Page) } catch { $errors.Add("moewalls: $($_.Exception.Message)") }
+        $moe = @($moe | Select-Object -First 16)
+        try { $waifu = @(Get-WaifuSearchPage $Query $Page) } catch { $errors.Add("wallpaperwaifu: $($_.Exception.Message)") }
+        $waifu = @($waifu | Select-Object -First 24)
+
+        $results = @(Merge-ManyFeeds @($motion, $hut, $moe, $waifu) 36)
+        if ($results.Count -eq 0 -and $errors.Count -gt 0) { throw ($errors -join ' | ') }
+        return [pscustomobject]@{
+            results = @($results)
+            errors  = @($errors)
+            page    = $Page
+            hasMore = (($hut.Count -ge 12) -or ($moe.Count -ge 12) -or ($waifu.Count -ge 12))
+            sources = @('motionbgs', 'desktophut', 'moewalls', 'wallpaperwaifu')
+        }
+    }
+
+    $results = @(Merge-Feeds $motion $hut 36)
+    if ($results.Count -eq 0 -and $errors.Count -gt 0) { throw ($errors -join ' | ') }
+    return [pscustomobject]@{
+        results = @($results)
+        errors  = @($errors)
+        page    = $Page
+        hasMore = ($hut.Count -ge 12)
+        sources = @('motionbgs', 'desktophut')
+    }
+}
+
 # ---------------------------------------------------------------- discover
 
 $script:DiscoverCache = @{}
@@ -441,12 +605,14 @@ function Merge-Feeds {
 }
 
 function Get-DiscoverFeed {
-    param([string]$Topic = 'trending', [int]$Page = 1, [switch]$Fresh)
+    param([string]$Topic = 'trending', [int]$Page = 1, [switch]$Fresh, [string[]]$Sources = @())
 
-    $key = $Topic.ToLowerInvariant()
+    $key  = $Topic.ToLowerInvariant()
+    $all  = ($Sources -contains 'all')
+    $scope = if ($all) { 'all' } else { 'legacy' }
     if ($Page -lt 1) { $Page = 1 }
     if ($Page -gt 100) { $Page = 100 }
-    $cacheKey = '{0}|{1}' -f $key, $Page
+    $cacheKey = '{0}|{1}|{2}' -f $key, $Page, $scope
     $now = Get-Date
 
     if (-not $Fresh -and $script:DiscoverCache.ContainsKey($cacheKey)) {
@@ -506,11 +672,54 @@ function Get-DiscoverFeed {
         }
     }
 
-    $merged = @(Merge-Feeds $motion $desktop 36)
+    $moe   = @()
+    $waifu = @()
+    if ($all) {
+        $helperCat = $null
+        $helperPage = $Page
+        $helperQuery = $null
+        if ($key -eq 'trending') {
+            if ($Page -gt 1) {
+                $helperTags = @('anime', 'games', 'movies', 'fantasy')
+                $helperCat = $helperTags[($Page - 2) % $helperTags.Count]
+                $helperPage = [math]::Floor(($Page - 2) / $helperTags.Count) + 2
+            }
+        }
+        else {
+            $catTopics = @('anime', 'games', 'movies')
+            if ($catTopics -contains $key) { $helperCat = $key }
+            else {
+                $queryMap = @{
+                    anime = 'anime'; games = 'game'; nature = 'nature'; cars = 'car';
+                    space = 'space'; movies = 'movie'; cyberpunk = 'cyberpunk'
+                }
+                $helperQuery = if ($queryMap.ContainsKey($key)) { $queryMap[$key] } else { $key }
+            }
+        }
+
+        try {
+            if ($key -eq 'trending' -and $Page -eq 1) { $moe = @(Get-MoeWallsHome) }
+            elseif ($helperCat) { $moe = @(Get-MoeWallsCategoryPage $helperCat $helperPage) }
+            else { $moe = @(Get-MoeWallsSearchPage $helperQuery $helperPage) }
+        }
+        catch { $errors.Add("moewalls: $($_.Exception.Message)") }
+        $moe = @($moe | Select-Object -First 16)
+
+        try {
+            if ($key -eq 'trending' -and $Page -eq 1) { $waifu = @(Get-WaifuHome) }
+            elseif ($helperCat) { $waifu = @(Get-WaifuCategoryPage $helperCat $helperPage) }
+            else { $waifu = @(Get-WaifuSearchPage $helperQuery $helperPage) }
+        }
+        catch { $errors.Add("wallpaperwaifu: $($_.Exception.Message)") }
+        $waifu = @($waifu | Select-Object -First 24)
+    }
+
+    $merged = if ($all) { @(Merge-ManyFeeds @($motion, $desktop, $moe, $waifu) 36) }
+              else { @(Merge-Feeds $motion $desktop 36) }
     if ($Page -gt 1) {
         $priorUrls = @{}
         for ($p = 1; $p -lt $Page; $p++) {
-            $priorKey = '{0}|{1}' -f $key, $p
+            $priorKey = '{0}|{1}|{2}' -f $key, $p, $scope
             if ($script:DiscoverPageUrls.ContainsKey($priorKey)) {
                 foreach ($url in $script:DiscoverPageUrls[$priorKey]) { $priorUrls[$url] = $true }
             }
@@ -520,7 +729,9 @@ function Get-DiscoverFeed {
         }
     }
     $script:DiscoverPageUrls[$cacheKey] = @($merged | ForEach-Object { [string]$_.page })
-    $hasMore = (($motion.Count + $desktop.Count) -ge 20)
+    $feedCount = $motion.Count + $desktop.Count + $moe.Count + $waifu.Count
+    $hasMore = ($feedCount -ge 20)
+    $sourceNames = if ($all) { @('motionbgs', 'desktophut', 'moewalls', 'wallpaperwaifu') } else { @('motionbgs', 'desktophut') }
 
     $data = [pscustomobject]@{
         topic   = $key
@@ -528,6 +739,7 @@ function Get-DiscoverFeed {
         hasMore = $hasMore
         results = @($merged)
         errors  = @($errors)
+        sources = @($sourceNames)
     }
     $script:DiscoverCache[$cacheKey] = @{ time = $now; data = $data }
     $data
@@ -919,7 +1131,12 @@ try {
                     if ([int]::TryParse($pageRaw, [ref]$parsed) -and $parsed -gt 0) { $page = $parsed }
                 }
                 $fresh = ([string]$req.QueryString['refresh'] -eq '1')
-                Send-Json $ctx (Get-DiscoverFeed $topic $page -Fresh:$fresh)
+                $srcRaw  = [string]$req.QueryString['sources']
+                $srcList = @()
+                if (-not [string]::IsNullOrWhiteSpace($srcRaw)) {
+                    $srcList = @($srcRaw.Split(',') | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ })
+                }
+                Send-Json $ctx (Get-DiscoverFeed $topic $page -Sources $srcList -Fresh:$fresh)
             }
             elseif ($req.HttpMethod -eq 'GET' -and $path -eq '/api/thumb') {
                 $imageUrl = [Uri]::UnescapeDataString([string]$req.QueryString['u'])
@@ -949,6 +1166,18 @@ try {
                 }
                 if ($page -gt 100) { $page = 100 }
 
+                $srcRaw  = $body.sources
+                $srcList = @()
+                if ($srcRaw) {
+                    if ($srcRaw -is [string]) { $srcList = @($srcRaw.Split(',')) }
+                    else { $srcList = @($srcRaw | ForEach-Object { [string]$_ }) }
+                    $srcList = @($srcList | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ })
+                }
+
+                if ($srcList.Count -gt 0) {
+                    $searchData = Get-SearchFeed $query $page -Sources $srcList
+                }
+                else {
                 $motion = @()
                 $hut    = @()
                 $errors = @()
@@ -970,12 +1199,15 @@ try {
                 if ($results.Count -eq 0 -and $errors.Count -gt 0) { throw ($errors -join ' | ') }
                 $hasMore = ($hut.Count -ge 12)
 
-                Send-Json $ctx ([pscustomobject]@{
+                $searchData = [pscustomobject]@{
                     results = @($results)
                     errors  = @($errors)
                     page    = $page
                     hasMore = $hasMore
-                })
+                }
+                }
+
+                Send-Json $ctx $searchData
             }
             elseif ($req.HttpMethod -eq 'POST' -and $path -eq '/api/download') {
                 $body = Read-Json $ctx

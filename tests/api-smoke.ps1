@@ -111,6 +111,34 @@ if ($DownloadScene) {
     }
 }
 
+# four-source search
+try {
+    $d = Post-Json '/api/search' @{ q = 'naruto'; sources = 'all'; page = 1 }
+    if ($d.results.Count -lt 30) { throw "expected >=30 results, got $($d.results.Count)" }
+    if (-not ($d.results | Where-Object { $_.source -eq 'moewalls' })) { throw 'no moewalls results' }
+    if (-not ($d.results | Where-Object { $_.source -eq 'wallpaperwaifu' })) { throw 'no wallpaperwaifu results' }
+    $titles = ($d.results | Where-Object { $_.title -match '(?i)naruto' }).Count
+    if ($titles -lt 20) { throw "expected >=20 naruto titles, got $titles" }
+    Write-Host 'PASS four-source search' -ForegroundColor Green
+}
+catch { $failures.Add("four-source search: $($_.Exception.Message)") }
+
+# four-source discover
+try {
+    $d = Invoke-RestMethod -Uri "$base/api/discover?topic=trending&page=1&sources=all" -Method Get -TimeoutSec 60
+    if (-not ($d.results | Where-Object { $_.source -eq 'moewalls' -or $_.source -eq 'wallpaperwaifu' })) { throw 'no new-source items in discover' }
+    Write-Host 'PASS four-source discover' -ForegroundColor Green
+}
+catch { $failures.Add("four-source discover: $($_.Exception.Message)") }
+
+# default search keeps legacy two-source behavior
+try {
+    $d = Post-Json '/api/search' @{ q = 'naruto'; source = 'all'; page = 1 }
+    if ($d.results | Where-Object { $_.source -eq 'moewalls' -or $_.source -eq 'wallpaperwaifu' }) { throw 'legacy search leaked new sources' }
+    Write-Host 'PASS legacy search stays two-source' -ForegroundColor Green
+}
+catch { $failures.Add("legacy search isolation: $($_.Exception.Message)") }
+
 if ($failures.Count -gt 0) {
     Write-Host ''
     foreach ($f in $failures) { Write-Host "FAIL $f" -ForegroundColor Red }
