@@ -7,7 +7,12 @@
   // Install/Use inside the native detail view arrive in Phase 2.
 
   var API = 'http://localhost:17890';
-  var SOURCE_LABEL = { motionbgs: 'MOTIONBGS', desktophut: 'DESKTOPHUT' };
+  var SOURCE_LABEL = {
+    motionbgs: 'MOTIONBGS',
+    desktophut: 'DESKTOPHUT',
+    moewalls: 'MOEWALLS',
+    wallpaperwaifu: 'WALLPAPERWAIFU'
+  };
 
   var state = {
     active: false,
@@ -33,6 +38,8 @@
     sortDesc: false,
     placeholder: '',
     ignoreInput: false,
+    legacyMode: false,
+    searchFocused: false,
     forcePending: false,
     enteredAt: 0,
     exitedAt: 0,
@@ -134,8 +141,14 @@
       source: String((item && item.source) || 'free'),
       page: String((item && item.page) || ''),
       thumb: String((item && item.thumb) || ''),
+      kind: String((item && item.kind) || 'video'),
       index: index
     };
+  }
+
+  function hasNewSource(sources) {
+    if (!sources) return false;
+    return sources.indexOf('moewalls') !== -1 || sources.indexOf('wallpaperwaifu') !== -1;
   }
 
   // ------------------------------------------------------- direct browsing
@@ -311,33 +324,83 @@
     return out;
   }
 
+  function rankSearchResults(query, items) {
+    var phrase = String(query || '').toLowerCase().trim();
+    if (!phrase) return items;
+    var tokens = phrase.split(/\s+/).filter(function (t) { return !!t; });
+
+    function score(title) {
+      var t = String(title || '').toLowerCase();
+      if (t.indexOf(phrase) !== -1) return 0;
+      var all = true, any = false;
+      tokens.forEach(function (tok) {
+        if (t.indexOf(tok) !== -1) any = true;
+        else all = false;
+      });
+      if (all) return 1;
+      return any ? 2 : 3;
+    }
+
+    return items.map(function (item, i) {
+      return { item: item, score: score(item.title), i: i };
+    }).sort(function (a, b) {
+      return a.score - b.score || a.i - b.i;
+    }).map(function (entry) { return entry.item; });
+  }
+
   function fetchDiscover(topic, page, force) {
     var key = 'discover:' + topic;
+
     function viaHelper() {
-      return api('/api/discover?topic=' + encodeURIComponent(topic) + '&page=' + page + (force ? '&refresh=1' : ''))
+      return api('/api/discover?topic=' + encodeURIComponent(topic) + '&page=' + page + '&sources=all' + (force ? '&refresh=1' : ''))
         .then(function (data) {
+          state.legacyMode = !hasNewSource(data.sources);
           return { results: dedupeForPage(key, data.results || [], page), page: data.page || page, hasMore: !!data.hasMore };
         });
     }
-    if (force) return viaHelper();
-    return directDiscover(topic, page).then(function (d) {
-      var results = dedupeForPage(key, d.results, page);
-      if (results.length) return { results: results, page: page, hasMore: d.hasMore };
-      log('direct discover empty, falling back to helper', topic, page);
-      return viaHelper();
+
+    function viaDirect() {
+      state.legacyMode = true;
+      return directDiscover(topic, page).then(function (d) {
+        return { results: dedupeForPage(key, d.results, page), page: page, hasMore: d.hasMore };
+      });
+    }
+
+    return viaHelper().then(function (result) {
+      if (result.results.length) return result;
+      log('helper discover empty, falling back to direct', topic, page);
+      return viaDirect();
+    }).catch(function (err) {
+      log('helper discover failed, falling back to direct', err.message);
+      return viaDirect();
     });
   }
 
   function fetchSearch(query, page) {
     var key = 'search:' + String(query).toLowerCase();
-    return directSearch(query, page).then(function (d) {
-      var results = dedupeForPage(key, d.results, page);
-      if (results.length) return { results: results, page: page, hasMore: d.hasMore };
-      log('direct search empty, falling back to helper', query, page);
-      return api('/api/search', { method: 'POST', body: JSON.stringify({ q: query, source: 'all', page: page }) })
+
+    function viaHelper() {
+      return api('/api/search', { method: 'POST', body: JSON.stringify({ q: query, sources: 'all', page: page }) })
         .then(function (data) {
+          state.legacyMode = !hasNewSource(data.sources);
           return { results: dedupeForPage(key, data.results || [], page), page: data.page || page, hasMore: !!data.hasMore };
         });
+    }
+
+    function viaDirect() {
+      state.legacyMode = true;
+      return directSearch(query, page).then(function (d) {
+        return { results: dedupeForPage(key, d.results, page), page: page, hasMore: d.hasMore };
+      });
+    }
+
+    return viaHelper().then(function (result) {
+      if (result.results.length) return result;
+      log('helper search empty, falling back to direct', query, page);
+      return viaDirect();
+    }).catch(function (err) {
+      log('helper search failed, falling back to direct', err.message);
+      return viaDirect();
     });
   }
 
@@ -939,7 +1002,7 @@
       state.items = [];
       state.hasMore = false;
       state.renderSig = '';
-      if (state.drawer) closePreview();
+      if (state.drawer) closePreview(false);
       if (grid) grid.innerHTML = '';
       renderPagination();
     }
@@ -1005,19 +1068,20 @@
       state.items = [];
       state.hasMore = false;
       state.renderSig = '';
-      if (state.drawer) closePreview();
+      if (state.drawer) closePreview(false);
       if (grid) grid.innerHTML = '';
       renderPagination();
     }
 
     var request = ++state.req;
     state.loading = true;
-    setStatus(page > 1 ? 'Loading more results...' : 'Searching motionbgs + DesktopHut...');
+    setStatus(page > 1 ? 'Loading more results...' : 'Searching 4 free sources...');
 
     return fetchSearch(query, page)
       .then(function (data) {
         if (request !== state.req || !state.active) return;
         var items = (data.results || []).map(normalize);
+        if (page === 1) items = rankSearchResults(query, items);
         var added = page === 1 ? (state.items = items, items.length) : appendItems(state.items, items);
         state.page = data.page || page;
         state.hasMore = !!data.hasMore;
@@ -1041,6 +1105,12 @@
       });
   }
 
+  function feedCounterText() {
+    if (state.mode === 'search') return state.items.length + ' found';
+    if (state.legacyMode) return state.items.length + ' / 35,875+';
+    return state.items.length + ' loaded · 4 free sources';
+  }
+
   function renderPagination() {
     var host = ensurePaginationHost();
     if (!host) return;
@@ -1050,8 +1120,7 @@
     var hint = state.chunkLoading || state.loading ? 'Loading...'
       : (!state.hasMore ? 'All ' + state.items.length + ' loaded' : 'Scroll for more');
     host.appendChild(make('span', 'wf-feed-state', hint));
-    host.appendChild(make('span', 'wf-counter',
-      state.mode === 'search' ? state.items.length + ' found' : state.items.length + ' / 35,875+'));
+    host.appendChild(make('span', 'wf-counter', feedCounterText()));
   }
 
   function invalidateChunk() {
@@ -1438,19 +1507,22 @@
     try { video.load(); } catch (e) { }
   }
 
-  function closePreview() {
+  function closePreview(restoreFocus) {
     stopVideo();
     var card = state.drawer && state.drawer.card;
     state.drawer = null;
     var selected = qa('.wf-card.wf-selected', grid);
     for (var i = 0; i < selected.length; i++) { selected[i].classList.remove('wf-selected'); selected[i].classList.remove('selected'); }
     if (panelEl) showPanelEmpty();
-    if (card && card.focus) {
+    if (restoreFocus !== false && card && card.focus) {
       try { card.focus(); } catch (e) { }
     }
   }
 
   function selectFirstIfNone() {
+    if (state.searchFocused) return;
+    var active = document.activeElement;
+    if (active && active.id === 'browseSearchFilterText') return;
     if (state.drawer || !state.items.length) return;
     var items = sortedItems();
     if (!items.length) return;
@@ -1791,7 +1863,19 @@
 
     var value = event.target.value;
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(function () { runSearch(value); }, 450);
+    searchTimer = setTimeout(function () { runSearch(value); }, 650);
+  }
+
+  function onDocumentFocusIn(event) {
+    if (event.target && event.target.id === 'browseSearchFilterText') state.searchFocused = true;
+  }
+
+  function onDocumentFocusOut(event) {
+    if (!event.target || event.target.id !== 'browseSearchFilterText') return;
+    setTimeout(function () {
+      var active = document.activeElement;
+      state.searchFocused = !!(active && active.id === 'browseSearchFilterText');
+    }, 0);
   }
 
   function onDocumentKeyDown(event) {
@@ -1847,6 +1931,8 @@
     }
     document.addEventListener('click', onDocumentClick, true);
     document.addEventListener('input', onDocumentInput, true);
+    document.addEventListener('focusin', onDocumentFocusIn, true);
+    document.addEventListener('focusout', onDocumentFocusOut, true);
     document.addEventListener('keydown', onDocumentKeyDown, true);
 
     window.addEventListener('hashchange', onHashChange);
