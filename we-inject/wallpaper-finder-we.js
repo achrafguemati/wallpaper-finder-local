@@ -341,7 +341,7 @@
       'body.wf-free-mode .browseWallpaperPagination.wf-has-our-pagination > *:not(#wf-free-pagination){display:none!important}',
       'body.wf-free-mode .browseWallpaperGridView .browseWallpaperImage:not(.wf-card){display:none!important}',
       'body.wf-free-mode .browseWallpaperGridView{padding-top:0!important}',
-      'body.wf-free-mode .browseWallpaperSourceContainer{margin-top:-26px}',
+      'body.wf-free-mode .browseWallpaperSourceContainer{margin-top:0}',
       'body.wf-free-mode .browseWallpaperGridView{margin-top:-26px}',
       'body.wf-free-mode #wf-preview-panel{margin-top:-32px;height:calc(100% + 32px)}',
       'body.wf-free-mode .browseWallpaperPagination{position:relative!important;z-index:6;margin-top:6px!important}',
@@ -427,7 +427,6 @@
       '#wf-preview-panel .wf-line.error{color:#f0b8b8}',
       '#wf-preview-panel .btn:disabled{opacity:.45;cursor:default}',
       '#wf-free-grid > .wf-card .selectBorder{transition:border-color .18s ease}',
-      '#wf-free-grid > .wf-card:hover .selectBorder{border:1px solid rgba(110,160,185,.55)}',
       '#wf-free-grid > .wf-card.wf-selected .selectBorder{border:3px solid #6ea0b9}',
       '@keyframes wfPanelIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}',
       '#wf-preview-panel .wf-anim{animation:wfPanelIn .22s ease}',
@@ -444,7 +443,7 @@
 
       /* Keep the native Mobile / Displays / Settings row, but size source
          tabs by their labels like the native Installed page. */
-      'body.wf-free-mode .browseWallpaperSourceContainer .sourceBox{display:flex!important;justify-content:flex-start!important;width:100%!important;max-width:100%!important}',
+      'body.wf-free-mode .browseWallpaperSourceContainer .sourceBox{display:flex!important;justify-content:flex-start!important;max-width:100%!important}',
       'body.wf-free-mode .browseWallpaperSourceContainer .sourceBox>.browserSourceGroupButton,body.wf-free-mode .browseWallpaperSourceContainer .sourceBox>.browserSourceButton,body.wf-free-mode .browseWallpaperSourceContainer .browserSourceGroupButton>.browserSourceButton{flex:0 0 auto!important;width:auto!important;min-width:0!important}',
       'body.wf-free-mode .browseWallpaperSourceContainer .browserSourceButton{padding-left:10px!important;padding-right:10px!important}',
 
