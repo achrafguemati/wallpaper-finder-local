@@ -17,6 +17,11 @@
     items: [],
     trending: [],
     query: '',
+    page: 1,
+    hasMore: false,
+    mode: 'trending',
+    topic: 'trending',
+    searchQuery: '',
     loading: false,
     req: 0,
     saved: {},
@@ -126,6 +131,12 @@
       '#wf-free-left{display:flex;flex-direction:column;min-width:0;min-height:0}',
       '#wf-free-grid{flex:1 1 auto;min-height:0;overflow-y:auto;display:grid!important;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;align-content:start;align-items:start;padding:1px}',
       '#wf-free-pagination{flex:0 0 auto;display:flex;justify-content:center;align-items:center;gap:4px;padding:8px 0}',
+      '#wf-free-pagination .wf-page-btn{min-width:28px;height:28px;padding:0 8px;border:1px solid #33566b;background:#0a141b;color:#cfe3ee;font-size:12px;line-height:1;cursor:pointer;border-radius:0}',
+      '#wf-free-pagination .wf-page-btn:hover:not(:disabled){border-color:#6ea0b9;color:#fff}',
+      '#wf-free-pagination .wf-page-btn.is-on{background:#4f88a5;border-color:#6ea0b9;color:#fff}',
+      '#wf-free-pagination .wf-page-btn:disabled{opacity:.45;cursor:default}',
+      '#wf-free-pagination .wf-page-btn:focus-visible{outline:2px solid #8fc7df;outline-offset:1px}',
+      '#wf-free-pagination .wf-page-ellipsis{color:rgba(232,241,246,.5);font-size:12px;padding:0 2px}',
       '#wf-preview-panel{grid-column:2;grid-row:1;min-height:0;overflow-y:auto;background:#101c26;border:1px solid #33566b;padding:14px}',
       '#wf-installed-strip{grid-column:1 / span 2;grid-row:2;min-height:86px;border-top:1px solid #33566b;padding:8px 0;overflow-x:auto}',
       'body.wf-free-mode .browseWallpaperGridView{overflow:hidden!important}',
@@ -538,40 +549,146 @@
         closePreview();
       }
     }
+
+    renderPagination();
   }
 
   // ---------------------------------------------------------------- data
 
-  function loadTrending(force) {
-    if (!force && state.trending.length) {
-      state.items = state.trending.slice();
-      render();
-      return;
-    }
+  function loadDiscoverPage(topic, page, force) {
+    topic = topic || 'trending';
+    page = Math.max(1, parseInt(page, 10) || 1);
+    state.mode = topic === 'trending' ? 'trending' : 'topic';
+    state.topic = topic;
+    state.searchQuery = '';
+    state.query = '';
+    state.page = page;
 
     var request = ++state.req;
     state.loading = true;
-    setStatus('Loading free wallpapers...');
+    setStatus(page > 1 ? 'Loading page ' + page + '...' : 'Loading free wallpapers...');
 
-    api('/api/discover?topic=trending' + (force ? '&refresh=1' : ''))
+    return api('/api/discover?topic=' + encodeURIComponent(topic) + '&page=' + page + (force ? '&refresh=1' : ''))
       .then(function (data) {
         if (request !== state.req || !state.active) return;
         var items = (data.results || []).map(normalize);
-        state.trending = items;
-        state.items = items.slice();
+        if (topic === 'trending' && page === 1) state.trending = items.slice();
+        state.items = items;
+        state.page = data.page || page;
+        state.hasMore = !!data.hasMore;
         state.loading = false;
         render();
+        if (grid) grid.scrollTop = 0;
+        renderPagination();
         selectFirstIfNone();
-        log('trending loaded', items.length);
+        log(topic + ' page ' + state.page + ' loaded', items.length);
       })
       .catch(function (err) {
         if (request !== state.req || !state.active) return;
         state.loading = false;
         setStatus('The free wallpaper service is offline. Start wallpaper-finder (start.cmd), then retry.', 'error', function () {
-          loadTrending(true);
+          loadDiscoverPage(topic, page, true);
         });
-        log('trending failed', err.message);
+        renderPagination();
+        log('discover page failed', err.message);
       });
+  }
+
+  function loadTrending(force) {
+    // Page 1 can be served instantly from the cached first page; later
+    // pages always come from the server (its feed cache still helps).
+    if (!force && state.page === 1 && state.trending.length && state.mode === 'trending') {
+      state.items = state.trending.slice();
+      state.hasMore = state.trending.length >= 20;
+      render();
+      if (grid) grid.scrollTop = 0;
+      renderPagination();
+      selectFirstIfNone();
+      return Promise.resolve();
+    }
+    return loadDiscoverPage('trending', state.page, force);
+  }
+
+  function loadSearchPage(query, page) {
+    query = String(query == null ? '' : query).trim();
+    page = Math.max(1, parseInt(page, 10) || 1);
+    state.mode = 'search';
+    state.searchQuery = query;
+    state.query = query;
+    state.page = page;
+
+    var request = ++state.req;
+    state.loading = true;
+    setStatus(page > 1 ? 'Loading page ' + page + ' of "' + query + '"...' : 'Searching motionbgs + DesktopHut...');
+
+    return api('/api/search', { method: 'POST', body: JSON.stringify({ q: query, source: 'all', page: page }) })
+      .then(function (data) {
+        if (request !== state.req || !state.active) return;
+        var items = (data.results || []).map(normalize);
+        state.items = items;
+        state.page = data.page || page;
+        state.hasMore = !!data.hasMore;
+        state.loading = false;
+        render();
+        if (grid) grid.scrollTop = 0;
+        renderPagination();
+        selectFirstIfNone();
+        log('search page ' + state.page + ' loaded', query, items.length);
+      })
+      .catch(function (err) {
+        if (request !== state.req || !state.active) return;
+        state.loading = false;
+        setStatus('Search failed: ' + err.message, 'error', function () { loadSearchPage(query, page); });
+        renderPagination();
+        log('search failed', err.message);
+      });
+  }
+
+  function goToPage(page) {
+    page = parseInt(page, 10);
+    if (!page || page < 1 || page === state.page || state.loading) return;
+    if (state.mode === 'search') loadSearchPage(state.searchQuery, page);
+    else loadDiscoverPage(state.topic || 'trending', page, false);
+  }
+
+  function renderPagination() {
+    var host = document.getElementById('wf-free-pagination');
+    if (!host) return;
+    host.innerHTML = '';
+    if (!state.active) return;
+
+    function pageButton(label, page, opts) {
+      opts = opts || {};
+      var btn = make('button', 'wf-page-btn' + (opts.current ? ' is-on' : ''), label);
+      btn.type = 'button';
+      if (opts.label) btn.setAttribute('aria-label', opts.label);
+      if (opts.current) btn.setAttribute('aria-current', 'page');
+      btn.disabled = !!opts.disabled;
+      if (!opts.disabled && !opts.current) {
+        btn.addEventListener('click', function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          goToPage(page);
+        });
+      }
+      host.appendChild(btn);
+      return btn;
+    }
+
+    pageButton('«', state.page - 1, { label: 'Previous page', disabled: state.page <= 1 || state.loading });
+
+    var start = Math.max(1, state.page - 2);
+    var end = state.page + 2;
+    if (!state.hasMore) end = Math.min(end, state.page);
+    if (start > 1) {
+      pageButton('1', 1, {});
+      if (start > 2) host.appendChild(make('span', 'wf-page-ellipsis', '…'));
+    }
+    for (var n = start; n <= end; n++) {
+      pageButton(String(n), n, { current: n === state.page });
+    }
+
+    pageButton('»', state.page + 1, { label: 'Next page', disabled: !state.hasMore || state.loading });
   }
 
   function runSearch(value) {
@@ -580,39 +697,27 @@
     state.query = query;
 
     if (!query) {
-      state.req++;
+      var request = ++state.req;
+      state.mode = 'trending';
+      state.topic = 'trending';
+      state.searchQuery = '';
+      state.page = 1;
       if (state.trending.length) {
         state.items = state.trending.slice();
+        state.hasMore = state.trending.length >= 20;
         state.loading = false;
         render();
+        if (grid) grid.scrollTop = 0;
+        renderPagination();
         selectFirstIfNone();
       }
       else {
-        loadTrending(false);
+        loadDiscoverPage('trending', 1, false);
       }
       return;
     }
 
-    var request = ++state.req;
-    state.loading = true;
-    setStatus('Searching motionbgs + DesktopHut...');
-
-    api('/api/search', { method: 'POST', body: JSON.stringify({ q: query, source: 'all' }) })
-      .then(function (data) {
-        if (request !== state.req || !state.active) return;
-        var items = (data.results || []).map(normalize);
-        state.items = items;
-        state.loading = false;
-        render();
-        selectFirstIfNone();
-        log('search loaded', query, items.length);
-      })
-      .catch(function (err) {
-        if (request !== state.req || !state.active) return;
-        state.loading = false;
-        setStatus('Search failed: ' + err.message, 'error', function () { runSearch(query); });
-        log('search failed', err.message);
-      });
+    loadSearchPage(query, 1);
   }
 
   // ---------------------------------------------------------------- preview drawer
@@ -1279,6 +1384,11 @@
     state.active = true;
     state.enteredAt = Date.now();
     state.query = '';
+    state.page = 1;
+    state.mode = 'trending';
+    state.topic = 'trending';
+    state.searchQuery = '';
+    state.hasMore = false;
     document.body.classList.add('wf-free-mode');
     markDiscoverTab(tab);
 
@@ -1302,7 +1412,9 @@
 
     if (state.trending.length) {
       state.items = state.trending.slice();
+      state.hasMore = state.trending.length >= 20;
       render();
+      renderPagination();
       selectFirstIfNone();
     }
     else {
