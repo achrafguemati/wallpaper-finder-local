@@ -350,7 +350,7 @@
          pagination lives in the native footer, preview in the native
          detail view. No custom layout furniture. */
       '#wf-free-grid{display:none}',
-      'body.wf-free-mode #wf-free-grid{width:100%;display:grid!important;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:4px;align-content:start;align-items:start;padding:1px}',
+      'body.wf-free-mode #wf-free-grid{width:100%;display:grid!important;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:4px;align-content:start;align-items:start;padding:25px 1px 1px}',
       '@media (min-width:1580px){body.wf-free-mode #wf-free-grid{grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:6px}}',
       '#wf-free-pagination{display:none;align-items:center;gap:4px}',
       'body.wf-free-mode #wf-free-pagination{display:inline-flex}',
