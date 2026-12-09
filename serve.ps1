@@ -22,12 +22,18 @@ $ScriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 if (-not $WeRoot) { $WeRoot = Split-Path -Parent $ScriptRoot }
 $PublicDir   = Join-Path $ScriptRoot 'public'
 $CacheDir    = Join-Path $ScriptRoot '.cache\thumbs'
+$CoverDir    = Join-Path $ScriptRoot '.cache\covers'
 $LibraryFile = Join-Path $ScriptRoot '.cache\library.json'
 $MyProjects  = Join-Path $WeRoot 'projects\myprojects'
 $WeExe       = Join-Path $WeRoot 'wallpaper64.exe'
+$FfmpegExe   = $null
+try { $FfmpegExe = (Get-Command ffmpeg.exe -ErrorAction Stop).Source } catch { }
 
 if (-not (Test-Path -LiteralPath $CacheDir)) {
     New-Item -ItemType Directory -Path $CacheDir -Force | Out-Null
+}
+if (-not (Test-Path -LiteralPath $CoverDir)) {
+    New-Item -ItemType Directory -Path $CoverDir -Force | Out-Null
 }
 
 if (-not (Test-Path -LiteralPath $MyProjects)) {
@@ -112,6 +118,62 @@ function Format-LibraryTitle {
     $title.Trim()
 }
 
+function Get-CoverUrl {
+    param([string]$VideoPath)
+    'http://localhost:' + $Port + '/api/cover?path=' + [Uri]::EscapeDataString($VideoPath)
+}
+
+function Get-CoverFile {
+    param([string]$VideoPath)
+
+    try {
+        if (-not (Test-Path -LiteralPath $VideoPath -PathType Leaf)) { return $null }
+        $item = Get-Item -LiteralPath $VideoPath
+        $key = $VideoPath.ToLowerInvariant() + '|' + $item.Length + '|' + $item.LastWriteTimeUtc.Ticks
+        $sha = [Security.Cryptography.SHA1]::Create()
+        try {
+            $hash = -join ($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($key)) |
+                ForEach-Object { $_.ToString('x2') })
+        }
+        finally { $sha.Dispose() }
+
+        $cover = Join-Path $CoverDir ($hash + '.jpg')
+        if (Test-Path -LiteralPath $cover) {
+            if ((Get-Item -LiteralPath $cover).Length -gt 0) { return $cover }
+        }
+        if (-not $FfmpegExe) { return $null }
+
+        foreach ($seek in @('3', '0')) {
+            $tmp = $cover + '.tmp.jpg'
+            Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+            $quotedIn  = '"' + $VideoPath + '"'
+            $quotedOut = '"' + $tmp + '"'
+            $args = @(
+                '-hide_banner', '-loglevel', 'error', '-y',
+                '-ss', $seek, '-i', $quotedIn,
+                '-frames:v', '1', '-vf', 'scale=640:-2',
+                '-q:v', '3', $quotedOut
+            )
+            try {
+                $proc = Start-Process -FilePath $FfmpegExe -ArgumentList $args -WindowStyle Hidden -PassThru
+                $finished = $proc.WaitForExit(20000)
+                if (-not $finished) {
+                    try { $proc.Kill() } catch { }
+                    continue
+                }
+                if ($proc.ExitCode -eq 0 -and (Test-Path -LiteralPath $tmp) -and
+                    (Get-Item -LiteralPath $tmp).Length -gt 0) {
+                    Move-Item -LiteralPath $tmp -Destination $cover -Force
+                    return $cover
+                }
+            }
+            catch { }
+        }
+        return $null
+    }
+    catch { return $null }
+}
+
 function Get-Library {
     $entries = @()
     if (Test-Path -LiteralPath $LibraryFile) {
@@ -146,6 +208,10 @@ function Get-Library {
         }
         catch { }
         if ($null -ne $mb) { $entry | Add-Member -NotePropertyName mb -NotePropertyValue $mb -Force }
+        if ([string]$entry.type -ne 'scene' -and $entryPath -match '\.(mp4|webm|mov)$' -and
+            [string]::IsNullOrWhiteSpace([string]$entry.thumb)) {
+            $entry | Add-Member -NotePropertyName thumb -NotePropertyValue (Get-CoverUrl $entryPath) -Force
+        }
         $entry
     })
 
@@ -174,7 +240,7 @@ function Get-Library {
                 path        = $full
                 folder      = $MyProjects
                 type        = 'video'
-                thumb       = ''
+                thumb       = (Get-CoverUrl $full)
                 installedAt = $file.LastWriteTimeUtc.ToString('o')
                 mb          = [math]::Round($file.Length / 1MB, 1)
             })
@@ -1331,6 +1397,24 @@ try {
             elseif ($req.HttpMethod -eq 'GET' -and $path -eq '/api/thumb') {
                 $imageUrl = [Uri]::UnescapeDataString([string]$req.QueryString['u'])
                 Send-Thumb $ctx $imageUrl
+            }
+            elseif ($req.HttpMethod -eq 'GET' -and $path -eq '/api/cover') {
+                $coverSrc = [string]$req.QueryString['path']
+                $coverFile = $null
+                if (-not [string]::IsNullOrWhiteSpace($coverSrc)) {
+                    try {
+                        $coverFull = [IO.Path]::GetFullPath($coverSrc)
+                        $rootFull  = [IO.Path]::GetFullPath($MyProjects).TrimEnd('\') + '\'
+                        if (-not $coverFull.StartsWith($rootFull, [StringComparison]::OrdinalIgnoreCase)) {
+                            Send-Bytes $ctx ([byte[]]@()) 'text/plain' 400
+                        }
+                        else { $coverFile = Get-CoverFile $coverFull }
+                    }
+                    catch { }
+                }
+                if ($coverFile) { Send-File $ctx $coverFile 'image/jpeg' }
+                elseif ($coverSrc) { Send-Bytes $ctx ([byte[]]@()) 'text/plain' 404 }
+                else { Send-Bytes $ctx ([byte[]]@()) 'text/plain' 400 }
             }
             elseif ($req.HttpMethod -eq 'GET' -and $path -eq '/api/preview') {
                 $source = [string]$req.QueryString['source']

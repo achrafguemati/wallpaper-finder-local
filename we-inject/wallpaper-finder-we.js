@@ -1993,7 +1993,7 @@
         subscriptiondate: 0,
         favorite: false,
         rating: 0,
-        requestedThumbnail: true
+        requestedThumbnail: !!thumb
       };
       function mergeEntry(list) {
         if (!list) return false;
@@ -2011,6 +2011,7 @@
             existing.typelabel = entry.typelabel;
             existing.tags = entry.tags;
             existing.filesize = entry.filesize;
+            existing.requestedThumbnail = !!thumb;
             if (thumb) {
               existing.preview = thumb;
               existing.previewsmall = thumb;
@@ -2162,7 +2163,9 @@
       if (registerInstalled(entry, entry, true)) added++;
     }
     if (added) {
-      if (typeof ctrl.sortWallpapers === 'function') ctrl.sortWallpapers();
+      try {
+        if (typeof ctrl.sortWallpapers === 'function') ctrl.sortWallpapers();
+      } catch (e) { log('native sort deferred', e.message); }
       log('registered local library', added, 'videos');
     }
     if (entries.length) applyNativeBrowseScope();
@@ -2337,7 +2340,8 @@
         enterFreeMode(tab);
         return;
       }
-      if (!registerLibraryEntries() || !state.libraryEntries.length) hydrateLibrary();
+      registerLibraryEntries();
+      hydrateLibrary();
       if (state.active) {
         if (!event.isTrusted) {
           // The native UI programmatically clicks Installed while the browse
