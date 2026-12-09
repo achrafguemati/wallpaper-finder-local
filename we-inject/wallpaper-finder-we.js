@@ -340,6 +340,11 @@
       'body.wf-free-mode .browseWallpaperSearchContainerSort{position:relative;z-index:40}',
       'body.wf-free-mode .browseWallpaperPagination.wf-has-our-pagination > *:not(#wf-free-pagination){display:none!important}',
       'body.wf-free-mode .browseWallpaperGridView .browseWallpaperImage:not(.wf-card){display:none!important}',
+      'body.wf-free-mode .browseWallpaperGridView{padding-top:0!important}',
+      'body.wf-free-mode .browseWallpaperSourceContainer{margin-top:-26px}',
+      'body.wf-free-mode .browseWallpaperGridView{margin-top:-26px}',
+      'body.wf-free-mode #wf-preview-panel{margin-top:-72px;height:calc(100% + 72px)}',
+      'body.wf-free-mode .browseWallpaperPagination{position:relative!important;z-index:6;margin-top:6px!important}',
 
       /* native shell: our grid sits directly in the native grid view,
          pagination lives in the native footer, preview in the native
@@ -378,7 +383,7 @@
       /* native-styled persistent preview panel */
       '#wf-preview-panel [hidden]{display:none!important}',
       '#wf-preview-panel .wf-panel{position:relative;display:flex;flex-direction:column;gap:10px;min-height:100%}',
-      '#wf-preview-panel .wf-actions{display:flex;flex-direction:column;gap:8px;margin-top:14px}',
+      '#wf-preview-panel .wf-actions{display:flex;flex-direction:column;gap:8px;margin-top:30px}',
       '#wf-preview-panel .wf-detail-btn{width:100%;height:36px;font-size:14px;border-radius:0;cursor:pointer}',
       '#wf-preview-panel .wf-install{background:#4f88a5;border:1px solid #6ea0b9;color:#fff}',
       '#wf-preview-panel .wf-install:hover:not(:disabled){background:#5d9cbd}',
