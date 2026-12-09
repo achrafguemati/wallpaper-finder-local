@@ -362,6 +362,7 @@
       '#wf-free-grid > .wf-card.wf-busy{opacity:.7;pointer-events:none}',
       '#wf-free-grid > .wf-card.wf-busy .wallpaperInfo{display:initial}',
       '#wf-free-grid > .wf-card.wf-saved .caption{background:rgba(0,0,0,.5)}',
+      '#wf-free-grid > .wf-card .wf-checker{position:absolute;top:7px;right:4px;width:20px;height:20px;background:#4f88a5;color:#fff;font-size:12px;line-height:20px;text-align:center;z-index:3;opacity:1}',
       '#wf-free-grid > .wf-card .wf-placeholder{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:28px;color:rgba(255,255,255,.25)}',
 
       /* native-toolbar sized status / error */
@@ -392,7 +393,7 @@
       '#wf-preview-panel .wf-props-val{min-width:86px;padding:3px 8px;background:#101c26;border:1px solid #223c4b;color:#cfe3ee;font-size:12px}',
       '#wf-preview-panel .wf-props-val-flat{background:transparent;border:none;padding:3px 0;min-width:0}',
       '#wf-preview-panel .wf-props-arrow{float:right;font-size:9px;line-height:1.6}',
-      '#wf-preview-panel .wf-props-slider{position:relative;width:110px;height:4px;background:#7d9db3}',
+      '#wf-preview-panel .wf-props-slider{position:relative;width:110px;height:4px;background:#a8c4d4}',
       '#wf-preview-panel .wf-props-slider-knob{position:absolute;top:-4px;right:0;width:12px;height:12px;background:#cfe3ee}',
       '#wf-preview-panel .wf-props-check{display:inline-block;width:16px;height:16px;border:1px solid #4f88a5;background:#101c26}',
       '#wf-preview-panel .wf-props-swatch{display:inline-block;width:24px;height:14px;background:#1b3a4d;border:1px solid #4f88a5;vertical-align:middle}',
@@ -619,16 +620,30 @@
 
   // ---------------------------------------------------------------- native cards
 
+  function syncCardInstalled(card) {
+    if (!card) return;
+    var inst = state.installed[card.getAttribute('data-page')];
+    var chk = q('.wf-checker', card);
+    card.classList.toggle('wf-saved', !!inst);
+    if (inst && !chk) card.appendChild(make('span', 'checker wf-checker', '\u2713'));
+    else if (!inst && chk && chk.parentNode) chk.parentNode.removeChild(chk);
+  }
+
   function makeCard(item) {
     var card = make('div', 'browseWallpaperImage installed wf-card' + (item.thumb ? '' : ' wf-noimg'));
     card.setAttribute('role', 'button');
     card.setAttribute('tabindex', '0');
     card.setAttribute('data-source', item.source);
+    card.setAttribute('data-page', item.page);
     card.setAttribute('aria-label', item.title);
     card.title = item.title;
     if (item.thumb) card.style.backgroundImage = 'url(' + thumbUrl(item.thumb) + ')';
 
     card.appendChild(make('div', 'selectBorder'));
+    if (state.installed[item.page]) {
+      card.classList.add('wf-saved');
+      card.appendChild(make('span', 'checker wf-checker', '\u2713'));
+    }
 
     var info = make('div', 'wallpaperInfo');
     var caption = make('div', 'caption');
@@ -1143,6 +1158,7 @@
         d.installedPath = data.path || (data.entry && data.entry.path) || '';
         d.installedType = data.type || d.kind;
         syncDetailButtons(d);
+        syncCardInstalled(d.card);
         ui.line.textContent = (data.existing ? 'Already installed' : 'Installed') + ' - ' + d.installedType + ' - ' + data.mb + ' MB';
       })
       .catch(function (err) {
@@ -1191,6 +1207,8 @@
           d.installedType = entry ? entry.type : '';
           syncDetailButtons(d);
         }
+        var cards = qa('.wf-card', grid);
+        for (var ci = 0; ci < cards.length; ci++) syncCardInstalled(cards[ci]);
       })
       .catch(function (err) { log('library failed', err.message); });
   }
