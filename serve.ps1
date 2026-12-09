@@ -43,11 +43,16 @@ if (-not (Test-Path -LiteralPath $MyProjects)) {
 }
 
 $UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+$script:WarmPages = @{}
 
 # ---------------------------------------------------------------- helpers
 
 function Invoke-Page {
     param([string]$Url, $Session, [int]$Timeout = 45)
+    $warm = $script:WarmPages[$Url]
+    if ($warm -and ((Get-Date) - $warm.time).TotalSeconds -lt 90) {
+        return $warm.content
+    }
     $p = @{
         Uri             = $Url
         UseBasicParsing = $true
@@ -656,10 +661,21 @@ function ConvertFrom-Desktophut {
 function Search-Desktophut {
     param([string]$Query)
 
-    $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
-    $landing = Invoke-Page 'https://www.desktophut.com/' -Session $session
-    $token   = [regex]::Match($landing, 'name="_token" value="([^"]+)"').Groups[1].Value
-    if (-not $token) { throw 'could not obtain search token' }
+    $now = Get-Date
+    $cached = $script:DesktophutToken
+    $session = $null
+    $token = ''
+    if ($cached -and (($now - $cached.time).TotalMinutes -lt 8)) {
+        $session = $cached.session
+        $token = $cached.token
+    }
+    else {
+        $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+        $landing = Invoke-Page 'https://www.desktophut.com/' -Session $session
+        $token   = [regex]::Match($landing, 'name="_token" value="([^"]+)"').Groups[1].Value
+        if (-not $token) { throw 'could not obtain search token' }
+        $script:DesktophutToken = @{ time = $now; session = $session; token = $token }
+    }
 
     $p = @{
         Uri             = 'https://www.desktophut.com/search'
@@ -670,14 +686,33 @@ function Search-Desktophut {
         Headers         = @{ 'User-Agent' = $UA }
         TimeoutSec      = 45
     }
-    ConvertFrom-Desktophut ((Invoke-WebRequest @p).Content)
+    try {
+        ConvertFrom-Desktophut ((Invoke-WebRequest @p).Content)
+    }
+    catch {
+        # A stale token returns 419; drop it and retry once with a fresh one.
+        $script:DesktophutToken = $null
+        $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+        $landing = Invoke-Page 'https://www.desktophut.com/' -Session $session
+        $token   = [regex]::Match($landing, 'name="_token" value="([^"]+)"').Groups[1].Value
+        if (-not $token) { throw }
+        $script:DesktophutToken = @{ time = Get-Date; session = $session; token = $token }
+        $p.Body = @{ _token = $token; term = $Query }
+        $p.WebSession = $session
+        ConvertFrom-Desktophut ((Invoke-WebRequest @p).Content)
+    }
 }
 
 function Get-DesktophutSearchPage {
     param([string]$Query, [int]$Page)
     $q = [Uri]::EscapeDataString($Query)
     $url = "https://www.desktophut.com/search?q=$q" + $(if ($Page -gt 1) { "&page=$Page" } else { '' })
-    ConvertFrom-Desktophut (Invoke-Page $url)
+    $items = @(ConvertFrom-Desktophut (Invoke-Page $url))
+    if ($items.Count -eq 0 -and $Page -eq 1) {
+        # GET search occasionally returns an empty shell page; POST search needs a token.
+        $items = @(Search-Desktophut $Query)
+    }
+    $items
 }
 
 function Get-DesktophutPopular {
@@ -791,13 +826,84 @@ function Get-MoeWallsCategoryPage {
 
 function Get-WaifuCategoryPage {
     param([string]$Slug, [int]$Page)
+    # Category archives only expose page 1; deeper waifu pages are site-wide.
     if ($Page -le 1) { $url = "https://wallpaperwaifu.com/$Slug/" }
-    else { $url = "https://wallpaperwaifu.com/$Slug/page/$Page/" }
+    else { $url = "https://wallpaperwaifu.com/page/$Page/" }
     ConvertFrom-WallpaperWaifu (Invoke-Page $url -Timeout 8)
 }
 
+function Get-FeedKey {
+    param([string]$Url)
+    if (-not $Url) { return '' }
+    $key = $Url.Trim().ToLowerInvariant()
+    $key = $key -replace '^https?://', ''
+    $key = $key -replace '^www\.', ''
+    $key = $key -replace '[?#].*$', ''
+    return $key.TrimEnd('/')
+}
+
+function Get-FeedTitleKey {
+    param([string]$Title)
+    if (-not $Title) { return '' }
+    $key = $Title.Trim().ToLowerInvariant()
+    $key = $key -replace '\.(mp4|webm|mov)$', ''
+    $key = $key -replace '\b(live|animated)\s+wallpaper\b', ''
+    $key = $key -replace '[^a-z0-9]+', ' '
+    $key = $key.Trim()
+    if ($key.Length -lt 6) { return '' }
+    return $key
+}
+
+function Get-ParallelPages {
+    param([hashtable]$Urls, [int]$Timeout = 20)
+
+    Add-Type -AssemblyName System.Net.Http -ErrorAction SilentlyContinue
+    $out = @{}
+    $handler = New-Object System.Net.Http.HttpClientHandler
+    $handler.AllowAutoRedirect = $true
+    $handler.AutomaticDecompression = [System.Net.DecompressionMethods]::GZip -bor [System.Net.DecompressionMethods]::Deflate
+    $client = New-Object System.Net.Http.HttpClient($handler)
+    $client.Timeout = [TimeSpan]::FromSeconds($Timeout)
+    $client.DefaultRequestHeaders.UserAgent.ParseAdd($UA)
+
+    $tasks = @{}
+    foreach ($key in $Urls.Keys) {
+        try {
+            $tasks[$key] = $client.GetStringAsync([string]$Urls[$key])
+        }
+        catch {
+            $out[$key] = @{ ok = $false; error = $_.Exception.GetBaseException().Message }
+        }
+    }
+    foreach ($key in @($tasks.Keys)) {
+        try {
+            $out[$key] = @{ ok = $true; content = $tasks[$key].Result }
+        }
+        catch {
+            $out[$key] = @{ ok = $false; error = $_.Exception.GetBaseException().Message }
+        }
+    }
+
+    $client.Dispose()
+    $out
+}
+
+function Set-WarmPages {
+    param([hashtable]$Urls)
+    if (-not $Urls -or $Urls.Count -eq 0) { return }
+    $pages = Get-ParallelPages $Urls
+    foreach ($key in $pages.Keys) {
+        if (-not $pages[$key].ok -or -not $Urls.ContainsKey($key)) { continue }
+        $url = [string]$Urls[$key]
+        $entry = @{ time = Get-Date; content = $pages[$key].content }
+        $script:WarmPages[$url] = $entry
+        $script:WarmPages[$url.TrimEnd('/')] = $entry
+        $script:WarmPages[$url.TrimEnd('/') + '/'] = $entry
+    }
+}
+
 function Merge-ManyFeeds {
-    param([object[]]$Feeds, [int]$Limit = 36)
+    param([object[]]$Feeds, [int]$Limit = 80)
     $out  = New-Object System.Collections.Generic.List[object]
     $seen = @{}
     $max  = 0
@@ -805,9 +911,12 @@ function Merge-ManyFeeds {
     for ($i = 0; $i -lt $max -and $out.Count -lt $Limit; $i++) {
         foreach ($feed in $Feeds) {
             if ($i -ge $feed.Count -or $out.Count -ge $Limit) { continue }
-            $url = [string]$feed[$i].page
-            if ($seen.ContainsKey($url)) { continue }
-            $seen[$url] = $true
+            $url = Get-FeedKey ([string]$feed[$i].page)
+            $title = Get-FeedTitleKey ([string]$feed[$i].title)
+            if ($url -and $seen.ContainsKey('u:' + $url)) { continue }
+            if ($title -and $seen.ContainsKey('t:' + $title)) { continue }
+            if ($url) { $seen['u:' + $url] = $true }
+            if ($title) { $seen['t:' + $title] = $true }
             $out.Add($feed[$i])
         }
     }
@@ -827,12 +936,37 @@ function Get-SearchFeed {
     $moe    = @()
     $waifu  = @()
 
+    # Warm all safe GET pages in parallel; DesktopHut page 1 uses a
+    # session-bound token POST, so only its later GET pages are warmed.
+    $warmUrls = @{}
+    if (-not $all -or $Page -eq 1) {
+        $warmUrls.motion = 'https://motionbgs.com/search?q=' + [Uri]::EscapeDataString($Query)
+    }
+    if ($Page -gt 1) {
+        $warmUrls.desktop = 'https://www.desktophut.com/search?q=' + [Uri]::EscapeDataString($Query) + "&page=$Page"
+    }
+    else {
+        $warmUrls.desktop = 'https://www.desktophut.com/search?q=' + [Uri]::EscapeDataString($Query)
+    }
+    if ($all) {
+        $wq = [Uri]::EscapeDataString($Query)
+        if ($Page -le 1) {
+            $warmUrls.moe   = "https://moewalls.com/?s=$wq"
+            $warmUrls.waifu = "https://wallpaperwaifu.com/?s=$wq"
+        }
+        else {
+            $warmUrls.moe   = "https://moewalls.com/page/$Page/?s=$wq"
+            $warmUrls.waifu = "https://wallpaperwaifu.com/page/$Page/?s=$wq"
+        }
+    }
+    if ($warmUrls.Count -gt 0) { Set-WarmPages $warmUrls }
+
     if (-not $all -or $Page -eq 1) {
         try { $motion = @(Search-MotionBgs $Query) } catch { $errors.Add("motionbgs: $($_.Exception.Message)") }
         $motion = @($motion | Select-Object -First 20)
     }
     try {
-        if ($Page -eq 1) { $hut = @(Search-Desktophut $Query) }
+        if ($Page -eq 1) { $hut = @(Get-DesktophutSearchPage $Query 1) }
         else { $hut = @(Get-DesktophutSearchPage $Query $Page) }
     }
     catch { $errors.Add("desktophut: $($_.Exception.Message)") }
@@ -844,7 +978,7 @@ function Get-SearchFeed {
         try { $waifu = @(Get-WaifuSearchPage $Query $Page) } catch { $errors.Add("wallpaperwaifu: $($_.Exception.Message)") }
         $waifu = @($waifu | Select-Object -First 24)
 
-        $results = @(Merge-ManyFeeds @($motion, $hut, $moe, $waifu) 36)
+        $results = @(Merge-ManyFeeds @($motion, $hut, $moe, $waifu) 76)
         if ($results.Count -eq 0 -and $errors.Count -gt 0) { throw ($errors -join ' | ') }
         return [pscustomobject]@{
             results = @($results)
@@ -855,7 +989,7 @@ function Get-SearchFeed {
         }
     }
 
-    $results = @(Merge-Feeds $motion $hut 36)
+    $results = @(Merge-Feeds $motion $hut 40)
     if ($results.Count -eq 0 -and $errors.Count -gt 0) { throw ($errors -join ' | ') }
     return [pscustomobject]@{
         results = @($results)
@@ -873,12 +1007,21 @@ $script:DiscoverCache = @{}
 $script:DiscoverPageUrls = @{}
 
 function Merge-Feeds {
-    param($First, $Second, [int]$Limit = 36)
+    param($First, $Second, [int]$Limit = 40)
     $out = New-Object System.Collections.Generic.List[object]
+    $seen = @{}
     $i = 0
     while ($out.Count -lt $Limit -and ($i -lt $First.Count -or $i -lt $Second.Count)) {
-        if ($i -lt $First.Count -and $out.Count -lt $Limit) { $out.Add($First[$i]) }
-        if ($i -lt $Second.Count -and $out.Count -lt $Limit) { $out.Add($Second[$i]) }
+        foreach ($feed in @($First, $Second)) {
+            if ($i -ge $feed.Count -or $out.Count -ge $Limit) { continue }
+            $item = $feed[$i]
+            $u = 'u:' + (Get-FeedKey ([string]$item.page))
+            $t = 't:' + (Get-FeedTitleKey ([string]$item.title))
+            if ($seen.ContainsKey($u) -or ($t -ne 't:' -and $seen.ContainsKey($t))) { continue }
+            $seen[$u] = $true
+            if ($t -ne 't:') { $seen[$t] = $true }
+            $out.Add($item)
+        }
         $i++
     }
     $out
@@ -905,6 +1048,82 @@ function Get-DiscoverFeed {
     $desktop = @()
 
     $tags = @('anime', 'games', 'nature', 'cars', 'space', 'cyberpunk')
+
+    # Pre-fetch every GET-based source page in parallel, then let the
+    # existing sequential source functions read the HTML from warm cache.
+    $warmUrls = @{}
+    if ($key -eq 'trending') {
+        if ($Page -eq 1) {
+            $warmUrls.motion  = 'https://motionbgs.com/'
+            $warmUrls.desktop = 'https://www.desktophut.com/popular-live-wallpapers'
+            if ($all) {
+                $warmUrls.moe   = 'https://moewalls.com/'
+                $warmUrls.waifu = 'https://wallpaperwaifu.com/'
+            }
+        }
+        else {
+            $wTag = $tags[($Page - 2) % $tags.Count]
+            $wTagPage = [math]::Floor(($Page - 2) / $tags.Count) + 2
+            $wMotionTag = if ($wTag -eq 'cars') { 'car' } else { $wTag }
+            $warmUrls.motion  = "https://motionbgs.com/tag:$wMotionTag/$wTagPage/"
+            $warmUrls.desktop = "https://www.desktophut.com/popular-live-wallpapers?page=$Page"
+            if ($all) {
+                $wHelperTags = @('anime', 'games', 'movies', 'fantasy')
+                $wCat = $wHelperTags[($Page - 2) % $wHelperTags.Count]
+                $wCatPage = [math]::Floor(($Page - 2) / $wHelperTags.Count) + 2
+                $warmUrls.moe   = "https://moewalls.com/$wCat/page/$wCatPage/"
+                $warmUrls.waifu = "https://wallpaperwaifu.com/page/$wCatPage/"
+            }
+        }
+    }
+    else {
+        $wHutTagMap = @{
+            anime = 'anime'; games = 'games'; nature = 'nature'; cars = 'car';
+            space = 'space'; movies = 'movie'; cyberpunk = 'cyberpunk'
+        }
+        $wMotionTagMap = @{
+            anime = 'anime'; games = 'games'; nature = 'nature'; cars = 'car';
+            space = 'space'; movies = ''; cyberpunk = 'cyberpunk'
+        }
+        $wHutTag = if ($wHutTagMap.ContainsKey($key)) { $wHutTagMap[$key] } else { $key }
+        $wMotionTag = if ($wMotionTagMap.ContainsKey($key)) { $wMotionTagMap[$key] } else { $key }
+        if ($Page -eq 1) {
+            $wSearchMap = @{
+                anime = 'anime'; games = 'game'; nature = 'nature'; cars = 'car';
+                space = 'space'; movies = 'movie'; cyberpunk = 'cyberpunk'
+            }
+            $wQuery = if ($wSearchMap.ContainsKey($key)) { $wSearchMap[$key] } else { $key }
+            $wq = [Uri]::EscapeDataString($wQuery)
+            $warmUrls.motion = 'https://motionbgs.com/search?q=' + $wq
+            $warmUrls.desktop = 'https://www.desktophut.com/search?q=' + $wq
+            if ($all) {
+                $warmUrls.moe   = "https://moewalls.com/?s=$wq"
+                $warmUrls.waifu = "https://wallpaperwaifu.com/?s=$wq"
+            }
+        }
+        else {
+            if ($wMotionTag) { $warmUrls.motion = "https://motionbgs.com/tag:$wMotionTag/$Page/" }
+            $warmUrls.desktop = "https://www.desktophut.com/tag/$wHutTag`?page=$Page"
+            if ($all) {
+                $wCatTopics = @('anime', 'games', 'movies')
+                if ($wCatTopics -contains $key) {
+                    $warmUrls.moe   = "https://moewalls.com/$key/page/$Page/"
+                    $warmUrls.waifu = "https://wallpaperwaifu.com/page/$Page/"
+                }
+                else {
+                    $wQueryMap = @{
+                        anime = 'anime'; games = 'game'; nature = 'nature'; cars = 'car';
+                        space = 'space'; movies = 'movie'; cyberpunk = 'cyberpunk'
+                    }
+                    $wQuery = if ($wQueryMap.ContainsKey($key)) { $wQueryMap[$key] } else { $key }
+                    $wq = [Uri]::EscapeDataString($wQuery)
+                    $warmUrls.moe   = "https://moewalls.com/page/$Page/?s=$wq"
+                    $warmUrls.waifu = "https://wallpaperwaifu.com/page/$Page/?s=$wq"
+                }
+            }
+        }
+    }
+    if ($warmUrls.Count -gt 0) { Set-WarmPages $warmUrls }
 
     if ($key -eq 'trending') {
         if ($Page -eq 1) {
@@ -940,7 +1159,7 @@ function Get-DiscoverFeed {
             }
             $query = if ($searchMap.ContainsKey($key)) { $searchMap[$key] } else { $key }
             try { $motion  = @(Search-MotionBgs $query) } catch { $errors.Add("motionbgs: $($_.Exception.Message)") }
-            try { $desktop = @(Search-Desktophut $query) } catch { $errors.Add("desktophut: $($_.Exception.Message)") }
+            try { $desktop = @(Get-DesktophutSearchPage $query 1) } catch { $errors.Add("desktophut: $($_.Exception.Message)") }
             $motion  = @($motion  | Select-Object -First 20)
             $desktop = @($desktop | Select-Object -First 16)
         }
@@ -994,8 +1213,8 @@ function Get-DiscoverFeed {
         $waifu = @($waifu | Select-Object -First 24)
     }
 
-    $merged = if ($all) { @(Merge-ManyFeeds @($motion, $desktop, $moe, $waifu) 36) }
-              else { @(Merge-Feeds $motion $desktop 36) }
+    $merged = if ($all) { @(Merge-ManyFeeds @($motion, $desktop, $moe, $waifu) 80) }
+              else { @(Merge-Feeds $motion $desktop 40) }
     if ($Page -gt 1) {
         $priorUrls = @{}
         for ($p = 1; $p -lt $Page; $p++) {
@@ -1005,10 +1224,22 @@ function Get-DiscoverFeed {
             }
         }
         if ($priorUrls.Count -gt 0) {
-            $merged = @($merged | Where-Object { -not $priorUrls.ContainsKey([string]$_.page) })
+            $merged = @($merged | Where-Object {
+                $raw = [string]$_.page
+                $canon = Get-FeedKey $raw
+                $titleKey = Get-FeedTitleKey ([string]$_.title)
+                -not $priorUrls.ContainsKey($raw) -and
+                -not $priorUrls.ContainsKey($canon) -and
+                (-not $titleKey -or -not $priorUrls.ContainsKey('t:' + $titleKey))
+            })
         }
     }
-    $script:DiscoverPageUrls[$cacheKey] = @($merged | ForEach-Object { [string]$_.page })
+    $script:DiscoverPageUrls[$cacheKey] = @($merged | ForEach-Object {
+        [string]$_.page
+        Get-FeedKey ([string]$_.page)
+        $titleKey = Get-FeedTitleKey ([string]$_.title)
+        if ($titleKey) { 't:' + $titleKey }
+    })
     $feedCount = $motion.Count + $desktop.Count + $moe.Count + $waifu.Count
     $hasMore = ($feedCount -ge 20)
     $sourceNames = if ($all) { @('motionbgs', 'desktophut', 'moewalls', 'wallpaperwaifu') } else { @('motionbgs', 'desktophut') }
@@ -1524,13 +1755,13 @@ try {
                 }
                 if ($source -eq 'all' -or $source -eq 'desktophut') {
                     try {
-                        if ($page -eq 1) { $hut = @(Search-Desktophut $query) }
+                        if ($page -eq 1) { $hut = @(Get-DesktophutSearchPage $query 1) }
                         else { $hut = @(Get-DesktophutSearchPage $query $page) }
                     }
                     catch { $errors += "desktophut: $($_.Exception.Message)" }
                 }
 
-                $results = @(Merge-Feeds $motion $hut 36)
+                $results = @(Merge-Feeds $motion $hut 40)
                 if ($results.Count -eq 0 -and $errors.Count -gt 0) { throw ($errors -join ' | ') }
                 $hasMore = ($hut.Count -ge 12)
 

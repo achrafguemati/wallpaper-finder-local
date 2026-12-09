@@ -47,6 +47,7 @@
     videoUrl: '',
     lastAction: null,
     forcePending: false,
+    prefetched: {},
     enteredAt: 0,
     exitedAt: 0,
     exitTimer: null
@@ -440,14 +441,44 @@
       });
     }
 
-    return viaHelper().then(function (result) {
-      if (result.results.length) return result;
-      log('helper discover empty, falling back to direct', topic, page);
-      return viaDirect();
-    }).catch(function (err) {
-      log('helper discover failed, falling back to direct', err.message);
-      return viaDirect();
-    });
+    function normal() {
+      return viaHelper().then(function (result) {
+        if (result.results.length) return result;
+        log('helper discover empty, falling back to direct', topic, page);
+        return viaDirect();
+      }).catch(function (err) {
+        log('helper discover failed, falling back to direct', err.message);
+        return viaDirect();
+      });
+    }
+
+    var preKey = 'discover:' + topic + ':' + page;
+    var pre = force ? null : state.prefetched[preKey];
+    if (pre) {
+      delete state.prefetched[preKey];
+      return pre.then(function (data) {
+        if (!data) return normal();
+        state.legacyMode = !hasNewSource(data.sources);
+        return { results: dedupeForPage(key, data.results || [], page), page: data.page || page, hasMore: !!data.hasMore };
+      }).catch(function (err) {
+        log('prefetch failed, fetching normally', err && err.message);
+        return normal();
+      });
+    }
+
+    return normal();
+  }
+
+  function prefetchDiscover(topic, page) {
+    var preKey = 'discover:' + topic + ':' + page;
+    if (state.prefetched[preKey]) return;
+    if (Object.keys(state.prefetched).length > 8) state.prefetched = {};
+    var p = api('/api/discover?topic=' + encodeURIComponent(topic) + '&page=' + page + '&sources=all')
+      .then(function (data) {
+        return { results: data.results || [], page: data.page || page, hasMore: !!data.hasMore, sources: data.sources };
+      });
+    p.catch(function () { delete state.prefetched[preKey]; });
+    state.prefetched[preKey] = p;
   }
 
   function fetchSearch(query, page) {
@@ -468,14 +499,44 @@
       });
     }
 
-    return viaHelper().then(function (result) {
-      if (result.results.length) return result;
-      log('helper search empty, falling back to direct', query, page);
-      return viaDirect();
-    }).catch(function (err) {
-      log('helper search failed, falling back to direct', err.message);
-      return viaDirect();
-    });
+    function normal() {
+      return viaHelper().then(function (result) {
+        if (result.results.length) return result;
+        log('helper search empty, falling back to direct', query, page);
+        return viaDirect();
+      }).catch(function (err) {
+        log('helper search failed, falling back to direct', err.message);
+        return viaDirect();
+      });
+    }
+
+    var preKey = 'search:' + String(query).toLowerCase() + ':' + page;
+    var pre = state.prefetched[preKey];
+    if (pre) {
+      delete state.prefetched[preKey];
+      return pre.then(function (data) {
+        if (!data) return normal();
+        state.legacyMode = !hasNewSource(data.sources);
+        return { results: dedupeForPage(key, data.results || [], page), page: data.page || page, hasMore: !!data.hasMore };
+      }).catch(function (err) {
+        log('search prefetch failed, fetching normally', err && err.message);
+        return normal();
+      });
+    }
+
+    return normal();
+  }
+
+  function prefetchSearch(query, page) {
+    var preKey = 'search:' + String(query).toLowerCase() + ':' + page;
+    if (state.prefetched[preKey]) return;
+    if (Object.keys(state.prefetched).length > 8) state.prefetched = {};
+    var p = api('/api/search', { method: 'POST', body: JSON.stringify({ q: query, sources: 'all', page: page }) })
+      .then(function (data) {
+        return { results: data.results || [], page: data.page || page, hasMore: !!data.hasMore, sources: data.sources };
+      });
+    p.catch(function () { delete state.prefetched[preKey]; });
+    state.prefetched[preKey] = p;
   }
 
   // ---------------------------------------------------------------- appearance
@@ -1113,7 +1174,10 @@
         renderPagination();
         selectFirstIfNone();
         log(topic + ' page ' + state.page + ' loaded', items.length, 'added', added);
-        if (page === 1) setTimeout(function () { loadChunk(true); }, 120);
+        if (page === 1) {
+          prefetchDiscover(topic, 2);
+          setTimeout(function () { loadChunk(true); }, 120);
+        }
       })
       .catch(function (err) {
         if (request !== state.req || !state.active) return;
@@ -1179,7 +1243,10 @@
         renderPagination();
         selectFirstIfNone();
         log('search page ' + state.page + ' loaded', query, items.length, 'added', added);
-        if (page === 1) setTimeout(function () { loadChunk(true); }, 120);
+        if (page === 1) {
+          prefetchSearch(query, 2);
+          setTimeout(function () { loadChunk(true); }, 120);
+        }
       })
       .catch(function (err) {
         if (request !== state.req || !state.active) return;
