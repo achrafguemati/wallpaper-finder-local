@@ -42,6 +42,7 @@
   var searchTimer = 0;
   var enterTries = 0;
   var hostObserver = null;
+  var viewObserver = null;
 
   function q(sel, root) { return (root || document).querySelector(sel); }
   function qa(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
@@ -539,11 +540,27 @@
     if (legacy && legacy.parentNode) legacy.parentNode.removeChild(legacy);
     layoutEl = null;
 
-    grid = document.getElementById('wf-free-grid');
-    if (!grid || !view.contains(grid)) {
+    var existingGrid = document.getElementById('wf-free-grid');
+    if (existingGrid) grid = existingGrid;
+    if (grid && view.contains(grid)) {
+      // already hosted
+    }
+    else if (grid) {
+      view.appendChild(grid);
+    }
+    else {
       grid = make('div');
       grid.id = 'wf-free-grid';
       view.appendChild(grid);
+    }
+    if (window.MutationObserver && !viewObserver) {
+      viewObserver = new MutationObserver(function () {
+        if (!state.active) return;
+        if (grid && !view.contains(grid)) view.appendChild(grid);
+        ensurePaginationHost();
+        ensurePreviewPanelHost();
+      });
+      viewObserver.observe(view, { childList: true });
     }
     copyHostClasses();
     ensurePaginationHost();
@@ -817,7 +834,7 @@
   }
 
   function renderPagination() {
-    var host = document.getElementById('wf-free-pagination');
+    var host = ensurePaginationHost();
     if (!host) return;
     host.innerHTML = '';
     if (!state.active) return;
@@ -1056,7 +1073,7 @@
 
     var thumb = thumbUrl(item.thumb);
     if (thumb) {
-      ui.poster.src = thumb;
+      if (ui.poster.getAttribute('src') !== thumb) ui.poster.src = thumb;
       ui.media.classList.remove('wf-noimg');
     } else {
       ui.poster.removeAttribute('src');
@@ -1278,9 +1295,6 @@
     if (state.trending.length) {
       state.items = state.trending.slice();
       state.hasMore = state.trending.length >= 20;
-      render();
-      renderPagination();
-      selectFirstIfNone();
     }
     else {
       loadTrending(false);
@@ -1312,7 +1326,6 @@
     state.query = '';
     clearTimeout(searchTimer);
     resetNativeLayout();
-    closePreview();
     state.enteredAt = 0;
     state.exitedAt = Date.now();
     if (state.exitTimer) { clearTimeout(state.exitTimer); state.exitTimer = null; }
