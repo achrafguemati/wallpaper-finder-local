@@ -1,10 +1,18 @@
-param([switch]$Uninstall)
+param(
+    [switch]$Uninstall,
+    [string]$WeRoot = ''
+)
 
 $ErrorActionPreference = 'Stop'
 
 $here       = $PSScriptRoot
 $finderRoot = Split-Path -Parent $here
-$weRoot     = Split-Path -Parent $finderRoot
+if ([string]::IsNullOrWhiteSpace($WeRoot)) {
+    $weRoot = Split-Path -Parent $finderRoot
+}
+else {
+    $weRoot = [IO.Path]::GetFullPath(($WeRoot.Trim().Trim('"')))
+}
 $uiDir      = Join-Path $weRoot 'ui\dist'
 $indexFile  = Join-Path $uiDir 'index.html'
 $targetJs   = Join-Path $uiDir 'scripts\wallpaper-finder-we.js'

@@ -14,6 +14,20 @@ Close the console window (or stop the hidden PowerShell process) to stop the too
 Wallpaper Engine Discover page still browses and searches without the helper, but the helper is
 required for detail previews from MoeWalls/WallpaperWaifu and for **Install** / **Use wallpaper**.
 
+## Download and patch
+
+1. On GitHub, open the repository and choose **Code → Download ZIP**.
+2. Extract the ZIP anywhere, for example `C:\Tools\wallpaper-finder-local`.
+3. Double-click **`patch-wallpaper-engine.bat`**. If Wallpaper Engine is not found automatically,
+   paste its folder when asked.
+4. Restart Wallpaper Engine and open **Discover**.
+5. Double-click **`start.cmd`** to start the helper. Keep its console open while installing or
+   previewing wallpapers.
+
+The patch backs up `ui\dist\index.html` before changing it. To undo, run
+**`unpatch-wallpaper-engine.bat`** and restart Wallpaper Engine. Wallpaper Engine updates replace
+the UI, so run the patch again after an update.
+
 ## Use
 
 1. **Discover** loads by itself from four free sources: MotionBGS, DesktopHut, MoeWalls and
@@ -49,7 +63,7 @@ related tag, and **Folder** appears after install. The panel's `×` clears the s
 WebM previews are tried per card. After three failures in one session the player stays off and
 posters are used, so one bad video never breaks the rest of the feed.
 
-1. Run **`we-inject\install.cmd`**.
+1. Run **`patch-wallpaper-engine.bat`** from the repository folder.
 2. Restart Wallpaper Engine, then click **Discover**.
 3. Type in the native search box to search all four free sources.
 
@@ -62,7 +76,8 @@ installs, applies and new-source previews; browsing, searching and paging work w
 The native **Mobile / Displays / Settings** row and the three source tabs stay visible, and
 switching back to **Installed** or **Workshop** restores the original native layout exactly.
 
-To remove it, run **`we-inject\uninstall.cmd`** and restart Wallpaper Engine. The installer backs
+To remove it, run **`unpatch-wallpaper-engine.bat`** (or `we-inject\uninstall.cmd`) and restart
+Wallpaper Engine. The installer backs
 up `ui\dist\index.html` and only adds `scripts\wallpaper-finder-we.js`; Wallpaper Engine updates
 overwrite `ui\dist`, so re-run the installer after an update. The native Discover layout is
 intended for windows **1280px wide or larger**; narrower windows can clip the source tabs or sort
