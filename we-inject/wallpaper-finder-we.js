@@ -30,7 +30,9 @@
     placeholder: '',
     ignoreInput: false,
     forcePending: false,
-    enteredAt: 0
+    enteredAt: 0,
+    exitedAt: 0,
+    exitTimer: null
   };
 
   var styleEl = null;
@@ -1254,6 +1256,7 @@
     ensureStyle();
     state.active = true;
     state.enteredAt = Date.now();
+    if (state.exitTimer) { clearTimeout(state.exitTimer); state.exitTimer = null; }
     state.query = '';
     state.page = 1;
     state.mode = 'trending';
@@ -1316,6 +1319,8 @@
     resetNativeLayout();
     closePreview();
     state.enteredAt = 0;
+    state.exitedAt = Date.now();
+    if (state.exitTimer) { clearTimeout(state.exitTimer); state.exitTimer = null; }
     log('free discover closed');
   }
 
@@ -1331,6 +1336,10 @@
         event.preventDefault();
         event.stopPropagation();
         if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+        if (!event.isTrusted && state.exitedAt && (Date.now() - state.exitedAt < 3000)) {
+          log('ignored programmatic explore click (cooldown)');
+          return;
+        }
         enterFreeMode(tab);
         return;
       }
@@ -1420,7 +1429,13 @@
   }
 
   function onHashChange() {
-    if (state.active && !recentlyEntered() && location.hash.indexOf('browsewallpapers') === -1) exitFreeMode();
+    if (state.active && !recentlyEntered() && location.hash.indexOf('browsewallpapers') === -1) {
+      if (state.exitTimer) clearTimeout(state.exitTimer);
+      state.exitTimer = setTimeout(function () {
+        state.exitTimer = null;
+        if (state.active && location.hash.indexOf('browsewallpapers') === -1) exitFreeMode();
+      }, 1200);
+    }
   }
 
   // ---------------------------------------------------------------- start
