@@ -350,10 +350,10 @@
          pagination lives in the native footer, preview in the native
          detail view. No custom layout furniture. */
       '#wf-free-grid{display:none}',
-      'body.wf-free-mode #wf-free-grid{width:100%;display:grid!important;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:8px;align-content:start;align-items:start;padding:1px}',
+      'body.wf-free-mode #wf-free-grid{width:100%;display:grid!important;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:4px;align-content:start;align-items:start;padding:1px}',
       '#wf-free-pagination{display:none;align-items:center;gap:4px}',
       'body.wf-free-mode #wf-free-pagination{display:inline-flex}',
-      '#wf-free-pagination .wf-page-btn{min-width:34px;height:34px;padding:0 8px;border:1px solid #33566b;background:#0a141b;color:#cfe3ee;font-size:12px;line-height:1;cursor:pointer;border-radius:0;transition:border-color .15s ease,color .15s ease,background-color .15s ease}',
+      '#wf-free-pagination .wf-page-btn{min-width:28px;height:28px;padding:0 8px;border:1px solid #33566b;background:#0a141b;color:#cfe3ee;font-size:12px;line-height:1;cursor:pointer;border-radius:0;transition:border-color .15s ease,color .15s ease,background-color .15s ease}',
       '#wf-free-pagination .wf-page-btn:hover:not(:disabled){border-color:#6ea0b9;color:#fff}',
       '#wf-free-pagination .wf-page-btn.is-on{background:#4f88a5;border-color:#6ea0b9;color:#fff}',
       '#wf-free-pagination .wf-page-btn:disabled{opacity:.45;cursor:default}',
@@ -1044,7 +1044,7 @@
     ui.actions.hidden = false;
     if (ui.props) {
       var drawerInstalled = !!(state.drawer && state.drawer.installedPath);
-      ui.props.hidden = !drawerInstalled;
+      ui.props.hidden = false;
       ui.props.classList.toggle('is-disabled', !drawerInstalled);
     }
     ui.line.hidden = false;
@@ -1206,7 +1206,7 @@
     ui.useBtn.disabled = !installed || !!(d && d.busy);
     ui.useBtn.textContent = d && d.applied ? 'Applied' : 'Use wallpaper';
     if (ui.props) {
-      ui.props.hidden = !installed;
+      ui.props.hidden = false;
       ui.props.classList.toggle('is-disabled', !installed);
     }
   }
