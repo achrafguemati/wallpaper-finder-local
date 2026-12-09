@@ -196,6 +196,25 @@
       '#wf-preview-panel .wf-source-link:hover{text-decoration:underline;color:#c8e8f6}',
       '#wf-free-grid > .wf-card.wf-selected .selectBorder{border:2px solid #6ea0b9}',
 
+      /* installed free wallpaper shelf */
+      '#wf-installed-strip{overflow-y:hidden}',
+      '#wf-installed-strip .wf-shelf-head{margin:0 0 6px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:rgba(232,241,246,.55)}',
+      '#wf-installed-strip .wf-shelf-row{display:flex;align-items:stretch;gap:8px;min-height:64px}',
+      '#wf-installed-strip .wf-shelf-tile{position:relative;flex:0 0 104px;width:104px;height:64px;padding:0;border:1px solid #33566b;background:#0a141b;color:#dceef7;overflow:hidden;cursor:pointer;text-align:left}',
+      '#wf-installed-strip .wf-shelf-tile:hover{border-color:#6ea0b9}',
+      '#wf-installed-strip .wf-shelf-tile.wf-shelf-selected{border-color:#6ea0b9;box-shadow:inset 0 0 0 1px #6ea0b9}',
+      '#wf-installed-strip .wf-shelf-tile:focus-visible{outline:2px solid #8fc7df;outline-offset:-2px}',
+      '#wf-installed-strip .wf-shelf-thumb{position:absolute;top:0;right:0;bottom:0;left:0;background-position:center;background-size:cover;background-repeat:no-repeat}',
+      '#wf-installed-strip .wf-shelf-tile.wf-noimg .wf-shelf-thumb{display:none}',
+      '#wf-installed-strip .wf-shelf-fallback{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:20px;color:rgba(255,255,255,.2)}',
+      '#wf-installed-strip .wf-shelf-shade{position:absolute;top:0;right:0;bottom:0;left:0;background:linear-gradient(to top,rgba(1,2,3,.88),rgba(1,2,3,.08) 62%)}',
+      '#wf-installed-strip .wf-shelf-name{position:absolute;left:6px;right:6px;bottom:5px;z-index:2;font-size:10px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#e8f1f6;text-shadow:0 1px 2px rgba(0,0,0,.8)}',
+      '#wf-installed-strip .wf-shelf-type{position:absolute;top:4px;left:4px;z-index:2;display:inline-flex;align-items:center;height:16px;padding:0 5px;background:rgba(1,2,3,.72);border:1px solid rgba(110,160,185,.7);color:#cfe6f1;font-size:9px;letter-spacing:.03em;text-transform:uppercase}',
+      '#wf-installed-strip .wf-shelf-use{position:absolute;top:4px;right:4px;z-index:3;height:20px;padding:0 6px;border:1px solid rgba(110,160,185,.8);background:rgba(5,15,22,.86);color:#e8f7ff;font-size:9px;font-weight:650;letter-spacing:.03em;text-transform:uppercase;border-radius:0;cursor:pointer}',
+      '#wf-installed-strip .wf-shelf-use:hover{background:#4f88a5;color:#fff}',
+      '#wf-installed-strip .wf-shelf-use:disabled{opacity:.6;cursor:wait}',
+      '#wf-installed-strip .wf-shelf-empty{padding:10px 2px;font-size:12px;color:rgba(232,241,246,.55)}',
+
       /* make Discover look like the selected native source tab */
       'body.wf-free-mode .browserSourceButton.sourceOverrideActive:not(.wf-discover-tab){background:#101c26!important;color:inherit!important;border-color:#6ea0b9!important;top:2px!important;padding:2px 4px 0!important;bottom:auto!important}',
       'body.wf-free-mode .browserSourceButton.wf-discover-tab{background:#6ea0b9!important;color:#fff!important;border-color:#6ea0b9!important;top:0!important;padding:2px 4px!important;bottom:1px!important}',
@@ -782,6 +801,10 @@
     var selected = qa('#wf-free-grid .wf-card.wf-selected');
     for (var i = 0; i < selected.length; i++) selected[i].classList.remove('wf-selected');
     if (d.card) d.card.classList.add('wf-selected');
+    var shelfTiles = qa('#wf-installed-strip .wf-shelf-tile');
+    for (var j = 0; j < shelfTiles.length; j++) {
+      shelfTiles[j].classList.toggle('wf-shelf-selected', shelfTiles[j].getAttribute('data-page') === item.page);
+    }
 
     showPanelDetails();
     ui.title.textContent = item.title;
@@ -889,6 +912,7 @@
         folder: res.folder,
         type: res.type
       };
+      renderShelf();
       markCardSaved(btn.closest('.wf-card'));
       btn.disabled = false;
       btn.textContent = 'Use';
@@ -983,6 +1007,7 @@
         folder: res.folder,
         type: d.installedType
       };
+      renderShelf();
       markCardSaved(d.card);
       ui.installBtn.disabled = false;
       ui.installBtn.textContent = 'Reinstall';
@@ -1043,6 +1068,8 @@
     state.drawer = null;
     var selected = qa('#wf-free-grid .wf-card.wf-selected');
     for (var i = 0; i < selected.length; i++) selected[i].classList.remove('wf-selected');
+    var shelfTiles = qa('#wf-installed-strip .wf-shelf-tile.wf-shelf-selected');
+    for (var j = 0; j < shelfTiles.length; j++) shelfTiles[j].classList.remove('wf-shelf-selected');
     showPanelEmpty();
     if (d && d.card && document.documentElement.contains(d.card)) {
       try { d.card.focus(); } catch (e) { }
@@ -1074,6 +1101,97 @@
     return false;
   }
 
+  function shelfItem(entry) {
+    return {
+      title: entry.title || 'Untitled wallpaper',
+      source: entry.source || 'free',
+      page: entry.page || '',
+      thumb: entry.thumb || '',
+      index: -1
+    };
+  }
+
+  function renderShelf() {
+    var strip = q('#wf-installed-strip');
+    if (!strip) return;
+    var entries = Object.keys(state.installed).map(function (key) { return state.installed[key]; });
+    strip.innerHTML = '';
+    strip.appendChild(make('div', 'wf-shelf-head', 'Installed free wallpapers (' + entries.length + ')'));
+    if (!entries.length) {
+      strip.appendChild(make('div', 'wf-shelf-empty', 'Nothing installed yet. Use Install on any card.'));
+      return;
+    }
+
+    var row = make('div', 'wf-shelf-row');
+    entries.forEach(function (entry) {
+      var tile = make('div', 'wf-shelf-tile');
+      tile.setAttribute('role', 'button');
+      tile.setAttribute('tabindex', '0');
+      tile.setAttribute('data-page', entry.page || '');
+      tile.title = entry.title || 'Untitled wallpaper';
+      if (state.drawer && state.drawer.item.page === entry.page) tile.classList.add('wf-shelf-selected');
+
+      if (entry.thumb) {
+        var thumb = make('div', 'wf-shelf-thumb');
+        thumb.style.backgroundImage = 'url("' + thumbUrl(entry.thumb).replace(/"/g, '%22') + '")';
+        tile.appendChild(thumb);
+      }
+      else {
+        tile.classList.add('wf-noimg');
+        tile.appendChild(make('span', 'fas fa-image wf-shelf-fallback'));
+      }
+      tile.appendChild(make('div', 'wf-shelf-shade'));
+      tile.appendChild(make('div', 'wf-shelf-name', entry.title || 'Untitled wallpaper'));
+      tile.appendChild(make('div', 'wf-shelf-type', entry.type === 'scene' ? 'Scene' : 'Video'));
+
+      var useBtn = make('button', 'wf-shelf-use', 'Use');
+      useBtn.type = 'button';
+      useBtn.title = entry.path ? 'Apply this wallpaper' : 'Install it again to apply';
+      if (!entry.path) useBtn.disabled = true;
+      useBtn.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
+        if (useBtn.disabled) return;
+        useBtn.disabled = true;
+        useBtn.textContent = '...';
+        api('/api/use', {
+          method: 'POST',
+          body: JSON.stringify({ path: entry.path })
+        }).then(function () {
+          useBtn.textContent = 'Applied';
+          quickToast((entry.title || 'Wallpaper') + ' is now your desktop wallpaper.');
+          setTimeout(function () {
+            if (useBtn.textContent === 'Applied') {
+              useBtn.disabled = false;
+              useBtn.textContent = 'Use';
+            }
+          }, 2000);
+        }).catch(function (err) {
+          useBtn.disabled = false;
+          useBtn.textContent = 'Use';
+          quickToast(err.message, true);
+          log('shelf use failed', entry.title, err.message);
+        });
+      });
+      tile.appendChild(useBtn);
+
+      function selectTile() {
+        openPreview(shelfItem(entry), null);
+      }
+      tile.addEventListener('click', selectTile);
+      tile.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          selectTile();
+        }
+      });
+
+      row.appendChild(tile);
+    });
+    strip.appendChild(row);
+  }
+
   function hydrateLibrary() {
     api('/api/library?t=' + Date.now()).then(function (data) {
       var map = {};
@@ -1085,6 +1203,7 @@
       if (state.active) {
         syncOpenPreviewInstalled();
         render();
+        renderShelf();
         showReloadButton(hasSaved());
       }
     }).catch(function (err) {
@@ -1170,6 +1289,7 @@
       grid.scrollTop = 0;
       copyHostClasses();
     }
+    renderShelf();
     ensureReloadButton();
     showReloadButton(hasSaved());
 
