@@ -558,6 +558,7 @@
 
   function setStatus(text, kind, retry) {
     if (!grid) return;
+    if (text && /^(Loading|Searching)/.test(text) && grid.querySelector('.wf-card')) return;
     grid.innerHTML = '';
     if (!text) return;
 
@@ -686,6 +687,13 @@
       return;
     }
 
+    var sig = state.mode + '|' + state.page + '|' + state.query + '|' + state.sortLabel + '|' + state.sortDesc + '|' + items.map(function (i) { return i.page; }).join('|');
+    if (sig === state.renderSig && grid.querySelectorAll('.wf-card').length === items.length) {
+      renderPagination();
+      return;
+    }
+    state.renderSig = sig;
+
     grid.innerHTML = '';
     var fragment = document.createDocumentFragment();
     items.forEach(function (item) { fragment.appendChild(makeCard(item)); });
@@ -733,6 +741,7 @@
         state.page = data.page || page;
         state.hasMore = !!data.hasMore;
         state.loading = false;
+        state.renderSig = '';
         render();
         scrollGridTop();
         renderPagination();
@@ -757,7 +766,6 @@
       state.items = state.trending.slice();
       state.hasMore = state.trending.length >= 20;
       render();
-      scrollGridTop();
       renderPagination();
       selectFirstIfNone();
       return Promise.resolve();
@@ -785,6 +793,7 @@
         state.page = data.page || page;
         state.hasMore = !!data.hasMore;
         state.loading = false;
+        state.renderSig = '';
         render();
         scrollGridTop();
         renderPagination();
@@ -1235,20 +1244,7 @@
         log('could not open the native browse page');
         return;
       }
-      var installed = findInstalledTab();
-      if (!barVisible && installed && !state.forcePending) {
-        // Discover was clicked while another source was selected. Let the
-        // native Installed tab win once, then take over its layout.
-        state.forcePending = true;
-        installed.click();
-        setTimeout(function () {
-          state.forcePending = false;
-          enterFreeMode(tab);
-        }, 300);
-      }
-      else {
-        setTimeout(function () { enterFreeMode(tab); }, 200);
-      }
+      setTimeout(function () { enterFreeMode(tab); }, 200);
       return;
     }
 
@@ -1270,7 +1266,6 @@
     if (grid) {
       if (layoutEl) layoutEl.style.display = '';
       grid.style.display = '';
-      scrollGridTop();
       copyHostClasses();
     }
 
