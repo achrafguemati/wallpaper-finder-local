@@ -22,6 +22,8 @@
     mode: 'trending',
     topic: 'trending',
     searchQuery: '',
+    seenKey: '',
+    seenSet: null,
     loading: false,
     req: 0,
     saved: {},
@@ -80,12 +82,17 @@
         if (xhr.status >= 200 && xhr.status < 300 && data.ok !== false) resolve(data);
         else reject(new Error(data.error || ('Request failed (' + xhr.status + ')')));
       };
-      xhr.onerror = function () { reject(new Error('Cannot reach localhost:17890')); };
+      xhr.onerror = function () { reject(new Error('Cannot reach the local helper. Run setup.cmd once, then retry.')); };
       xhr.send(opts.body || null);
     });
   }
 
   function thumbUrl(url) {
+    if (!url) return '';
+    url = String(url);
+    // Thumbnails load straight from the source CDNs now that browsing is
+    // in-page; the helper proxy remains only for relative/odd URLs.
+    if (/^https?:\/\//i.test(url)) return url;
     return API + '/api/thumb?u=' + encodeURIComponent(url);
   }
 
@@ -101,6 +108,209 @@
       thumb: String((item && item.thumb) || ''),
       index: index
     };
+  }
+
+  // ------------------------------------------------------- direct browsing
+  // Browsing (feed / search / preview metadata) runs in-page: WE's CEF
+  // permits cross-origin fetch+read from wpx.internal (spike-proved), so
+  // motionbgs + DesktopHut are fetched and parsed here. The local helper
+  // remains the fallback when a direct fetch fails or comes back empty,
+  // and stays mandatory for installs/applies (disk writes + WE CLI).
+
+  function fetchText(url, timeoutMs) {
+    timeoutMs = timeoutMs || 40000;
+    var ctrl = ('AbortController' in window) ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) { } }, timeoutMs) : 0;
+    var opts = {};
+    if (ctrl) opts.signal = ctrl.signal;
+    try { opts.cache = 'no-store'; } catch (e) { }
+    return fetch(url, opts).then(function (res) {
+      if (timer) clearTimeout(timer);
+      if (!res.ok) throw new Error('HTTP ' + res.status + ' for ' + url);
+      return res.text();
+    }).catch(function (err) {
+      if (timer) clearTimeout(timer);
+      throw err;
+    });
+  }
+
+  function parseMotionBgs(html) {
+    var out = [], seen = {}, re = /<a\s+title="([^"]+)"\s+href=(\/[^ >]+)>([\s\S]*?)<\/a>/gi, m;
+    while ((m = re.exec(html))) {
+      var href = m[2].trim();
+      if (!/^\/[a-z0-9][a-z0-9-]+$/.test(href) || seen[href]) continue;
+      seen[href] = 1;
+      var body = m[3];
+      var tm = body.match(/class=ttl>([^<]+)</);
+      var title = tm ? tm[1] : m[1].replace(/\s+live wallpaper\s*$/i, '');
+      var thumb = '';
+      var im = body.match(/src=([^ >"]+\.(?:jpg|jpeg|png|webp))/i);
+      if (im) {
+        var s = im[1];
+        if (/^https?:\/\//i.test(s)) thumb = s;
+        else if (s.charAt(0) === '/') thumb = 'https://motionbgs.com' + s;
+        else thumb = 'https://motionbgs.com/' + s;
+        thumb = thumb.replace('/364x205/', '/546x308/');
+      }
+      out.push({ source: 'motionbgs', title: title.trim(), page: 'https://motionbgs.com' + href, thumb: thumb });
+    }
+    return out;
+  }
+
+  function parseDesktophut(html) {
+    var out = [], seen = {}, re = /<a href="(\/[^"]+)" class="wallpaper-card" title="([^"]+)"[^>]*>([\s\S]{0,1200}?<img[^>]*?src="([^"]+)")/gi, m;
+    while ((m = re.exec(html))) {
+      var href = m[1];
+      if (/^\/(popular|latest|new|tag|category|search|ai-|wallpaper-editor)/.test(href) || seen[href]) continue;
+      seen[href] = 1;
+      var title = m[2].replace(/\s*[-\u2013\u2014]\s*animated wallpaper\s*$/i, '').trim();
+      var src = m[4] || '';
+      var thumb = /^https?:\/\//i.test(src) ? src : (src.charAt(0) === '/' ? 'https://www.desktophut.com' + src : src);
+      out.push({ source: 'desktophut', title: title, page: 'https://www.desktophut.com' + href, thumb: thumb });
+    }
+    return out;
+  }
+
+  function mergeFeeds(a, b, limit) {
+    var out = [], i = 0, j = 0;
+    a = a || []; b = b || [];
+    while (out.length < limit && (i < a.length || j < b.length)) {
+      if (i < a.length) out.push(a[i++]);
+      if (out.length >= limit) break;
+      if (j < b.length) out.push(b[j++]);
+    }
+    return out;
+  }
+
+  function fetchParsed(url, parser, label) {
+    return fetchText(url).then(function (html) {
+      return parser(html);
+    }).catch(function (err) {
+      log('direct fetch failed', label || url, err && err.message);
+      return [];
+    });
+  }
+
+  var DIRECT_TAGS = ['anime', 'games', 'nature', 'cars', 'space', 'cyberpunk'];
+  var DIRECT_MOTION_TAGS = { anime: 'anime', games: 'games', nature: 'nature', cars: 'car', space: 'space', cyberpunk: 'cyberpunk' };
+  var DIRECT_HUT_TAGS = { cars: 'car', movies: 'movie' };
+  var DIRECT_SEARCH_MAP = { games: 'game', movies: 'movie', cars: 'car' };
+
+  function directDiscover(topic, page) {
+    var motionUrl = '', hutUrl = '', motionSkip = false;
+    if (topic === 'trending') {
+      if (page === 1) {
+        motionUrl = 'https://motionbgs.com/';
+        hutUrl = 'https://www.desktophut.com/popular-live-wallpapers';
+      }
+      else {
+        var tag = DIRECT_TAGS[(page - 2) % DIRECT_TAGS.length];
+        var tagPage = Math.floor((page - 2) / DIRECT_TAGS.length) + 2;
+        motionUrl = 'https://motionbgs.com/tag:' + (DIRECT_MOTION_TAGS[tag] || tag) + '/' + tagPage + '/';
+        hutUrl = 'https://www.desktophut.com/popular-live-wallpapers?page=' + page;
+      }
+    }
+    else if (page === 1) {
+      var q = DIRECT_SEARCH_MAP[topic] || topic;
+      motionUrl = 'https://motionbgs.com/search?q=' + encodeURIComponent(q);
+      hutUrl = 'https://www.desktophut.com/search?q=' + encodeURIComponent(q);
+    }
+    else {
+      if (topic === 'movies') motionSkip = true;
+      else motionUrl = 'https://motionbgs.com/tag:' + (DIRECT_MOTION_TAGS[topic] || topic) + '/' + page + '/';
+      hutUrl = 'https://www.desktophut.com/tag/' + encodeURIComponent(DIRECT_HUT_TAGS[topic] || topic) + '?page=' + page;
+    }
+
+    var motionP = motionSkip ? Promise.resolve([]) : fetchParsed(motionUrl, parseMotionBgs, 'motionbgs discover');
+    var hutP = fetchParsed(hutUrl, parseDesktophut, 'desktophut discover');
+    return Promise.all([motionP, hutP]).then(function (r) {
+      var motion = r[0], hut = r[1];
+      if (topic === 'trending' && page === 1) { motion = motion.slice(0, 26); hut = hut.slice(0, 14); }
+      else if (page === 1) { motion = motion.slice(0, 20); hut = hut.slice(0, 16); }
+      return { results: mergeFeeds(motion, hut, 36), hasMore: (motion.length + hut.length) >= 20 };
+    });
+  }
+
+  function directSearch(query, page) {
+    var enc = encodeURIComponent(query);
+    var motionP = page === 1
+      ? fetchParsed('https://motionbgs.com/search?q=' + enc, parseMotionBgs, 'motionbgs search')
+      : Promise.resolve([]);
+    var hutUrl = 'https://www.desktophut.com/search?q=' + enc + (page > 1 ? '&page=' + page : '');
+    return Promise.all([motionP, fetchParsed(hutUrl, parseDesktophut, 'desktophut search')]).then(function (r) {
+      return { results: mergeFeeds(r[0], r[1], 36), hasMore: r[1].length >= 12 };
+    });
+  }
+
+  function directPreview(item) {
+    if (item.source === 'motionbgs') {
+      if (!/^https:\/\/motionbgs\.com\//.test(item.page || '')) return Promise.reject(new Error('bad motionbgs page URL'));
+      return fetchText(item.page).then(function (html) {
+        var mm = html.match(/https?:\/\/motionbgs\.com\/media\/(\d+)\/([a-z0-9-]+)\.(?:960x540|1920x1080|3840x2160)\.mp4/);
+        var preview = mm
+          ? 'https://motionbgs.com/media/' + mm[1] + '/' + mm[2] + '.960x540.mp4'
+          : (html.match(/https?:\/\/motionbgs\.com\/media\/[^"'\s<>]+\.mp4/) || [''])[0];
+        var poster = (html.match(/https?:\/\/motionbgs\.com\/i\/c\/[^"'\s<>]+\.(?:jpg|jpeg|png|webp)/) || [''])[0];
+        return { kind: 'video', preview: preview, poster: poster, qualities: defaultQualities('motionbgs') };
+      });
+    }
+    if (item.source === 'desktophut') {
+      if (!/^https:\/\/www\.desktophut\.com\//.test(item.page || '')) return Promise.reject(new Error('bad desktophut page URL'));
+      return fetchText(item.page).then(function (html) {
+        var preview = (html.match(/https?:\/\/desktophut\.com\/previews\/[^"'\s<>]+\.mp4/) || [''])[0];
+        var poster = (html.match(/https?:\/\/desktophut\.com\/(?:thumbnails|previews|images)\/[^"'\s<>]+\.(?:jpg|jpeg|png|webp)/) || [''])[0];
+        var hasZip = /(?:www\.|media\.)?desktophut\.com\/files\/[^"'\s<>]+\.zip/.test(html);
+        var hasMp4 = /media\.desktophut\.com\/files\/[^"'\s<>]+\.mp4/.test(html);
+        var kind = hasZip ? 'scene' : (hasMp4 ? 'video' : 'scene');
+        return { kind: kind, preview: preview, poster: poster, qualities: defaultQualities('desktophut') };
+      });
+    }
+    return Promise.reject(new Error('unknown source'));
+  }
+
+  function dedupeForPage(key, items, page) {
+    if (state.seenKey !== key || page === 1) { state.seenKey = key; state.seenSet = new Set(); }
+    if (!state.seenSet) state.seenSet = new Set();
+    var out = [];
+    items.forEach(function (it) {
+      var k = (it && it.page) || '';
+      if (k) {
+        if (state.seenSet.has(k)) return;
+        state.seenSet.add(k);
+      }
+      out.push(it);
+    });
+    return out;
+  }
+
+  function fetchDiscover(topic, page, force) {
+    var key = 'discover:' + topic;
+    function viaHelper() {
+      return api('/api/discover?topic=' + encodeURIComponent(topic) + '&page=' + page + (force ? '&refresh=1' : ''))
+        .then(function (data) {
+          return { results: dedupeForPage(key, data.results || [], page), page: data.page || page, hasMore: !!data.hasMore };
+        });
+    }
+    if (force) return viaHelper();
+    return directDiscover(topic, page).then(function (d) {
+      var results = dedupeForPage(key, d.results, page);
+      if (results.length) return { results: results, page: page, hasMore: d.hasMore };
+      log('direct discover empty, falling back to helper', topic, page);
+      return viaHelper();
+    });
+  }
+
+  function fetchSearch(query, page) {
+    var key = 'search:' + String(query).toLowerCase();
+    return directSearch(query, page).then(function (d) {
+      var results = dedupeForPage(key, d.results, page);
+      if (results.length) return { results: results, page: page, hasMore: d.hasMore };
+      log('direct search empty, falling back to helper', query, page);
+      return api('/api/search', { method: 'POST', body: JSON.stringify({ q: query, source: 'all', page: page }) })
+        .then(function (data) {
+          return { results: dedupeForPage(key, data.results || [], page), page: data.page || page, hasMore: !!data.hasMore };
+        });
+    });
   }
 
   // ---------------------------------------------------------------- appearance
@@ -568,7 +778,7 @@
     state.loading = true;
     setStatus(page > 1 ? 'Loading page ' + page + '...' : 'Loading free wallpapers...');
 
-    return api('/api/discover?topic=' + encodeURIComponent(topic) + '&page=' + page + (force ? '&refresh=1' : ''))
+    return fetchDiscover(topic, page, force)
       .then(function (data) {
         if (request !== state.req || !state.active) return;
         var items = (data.results || []).map(normalize);
@@ -586,7 +796,7 @@
       .catch(function (err) {
         if (request !== state.req || !state.active) return;
         state.loading = false;
-        setStatus('The free wallpaper service is offline. Start wallpaper-finder (start.cmd), then retry.', 'error', function () {
+        setStatus('The free wallpaper service is offline. Run setup.cmd once, then retry.', 'error', function () {
           loadDiscoverPage(topic, page, true);
         });
         renderPagination();
@@ -596,7 +806,7 @@
 
   function loadTrending(force) {
     // Page 1 can be served instantly from the cached first page; later
-    // pages always come from the server (its feed cache still helps).
+    // pages always fetch fresh (directly, or via the helper fallback).
     if (!force && state.page === 1 && state.trending.length && state.mode === 'trending') {
       state.items = state.trending.slice();
       state.hasMore = state.trending.length >= 20;
@@ -621,7 +831,7 @@
     state.loading = true;
     setStatus(page > 1 ? 'Loading page ' + page + ' of "' + query + '"...' : 'Searching motionbgs + DesktopHut...');
 
-    return api('/api/search', { method: 'POST', body: JSON.stringify({ q: query, source: 'all', page: page }) })
+    return fetchSearch(query, page)
       .then(function (data) {
         if (request !== state.req || !state.active) return;
         var items = (data.results || []).map(normalize);
@@ -935,32 +1145,40 @@
 
   function loadPreview(d) {
     var request = ++d.req;
-    api('/api/preview?source=' + encodeURIComponent(d.item.source) + '&page=' + encodeURIComponent(d.item.page))
-      .then(function (data) {
-        if (state.drawer !== d || request !== d.req) return;
-        d.kind = data.kind || d.kind;
-        ui.typeBadge.textContent = d.kind === 'scene' ? 'Scene' : 'Video';
-        if (data.poster && !d.item.thumb) {
-          ui.poster.src = data.poster;
-          ui.media.classList.remove('wf-noimg');
-        }
-        fillQualities(data.qualities);
-        if (data.preview) {
-          d.preview = data.preview;
-          // Wallpaper Engine's CEF renderer crashes on <video> playback
-          // (STATUS_ILLEGAL_INSTRUCTION), so keep the poster preview and
-          // send people to the source page for the animation.
-        }
-        if (data.warning) {
-          ui.line.textContent = 'Preview metadata is incomplete, but installing still works.';
-        }
-      })
-      .catch(function (err) {
-        if (state.drawer !== d || request !== d.req) return;
-        fillQualities(defaultQualities(d.item.source));
-        ui.line.textContent = 'Preview unavailable - you can still install it.';
-        log('preview failed', err.message);
-      });
+
+    function applyPreview(data) {
+      if (state.drawer !== d || request !== d.req) return;
+      d.kind = data.kind || d.kind;
+      ui.typeBadge.textContent = d.kind === 'scene' ? 'Scene' : 'Video';
+      if (data.poster && !d.item.thumb) {
+        ui.poster.src = data.poster;
+        ui.media.classList.remove('wf-noimg');
+      }
+      fillQualities(data.qualities);
+      if (data.preview) {
+        d.preview = data.preview;
+        // Wallpaper Engine's CEF renderer crashes on <video> playback
+        // (STATUS_ILLEGAL_INSTRUCTION), so keep the poster preview and
+        // send people to the source page for the animation.
+      }
+      if (data.warning) {
+        ui.line.textContent = 'Preview metadata is incomplete, but installing still works.';
+      }
+    }
+
+    function previewFailed(err) {
+      if (state.drawer !== d || request !== d.req) return;
+      fillQualities(defaultQualities(d.item.source));
+      ui.line.textContent = 'Preview unavailable - you can still install it.';
+      log('preview failed', err && err.message);
+    }
+
+    directPreview(d.item).then(applyPreview).catch(function (err) {
+      log('direct preview failed, falling back to helper', err && err.message);
+      api('/api/preview?source=' + encodeURIComponent(d.item.source) + '&page=' + encodeURIComponent(d.item.page))
+        .then(applyPreview)
+        .catch(previewFailed);
+    });
   }
 
   function markCardSaved(card) {
