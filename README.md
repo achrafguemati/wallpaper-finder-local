@@ -17,8 +17,8 @@ required for detail previews from MoeWalls/WallpaperWaifu and for **Install** / 
 ## Use
 
 1. **Discover** loads by itself from four free sources: MotionBGS, DesktopHut, MoeWalls and
-   WallpaperWaifu. Topic pills (*Anime, Games, Movies, Fantasy*) load themed feeds; **refresh**
-   re-pulls the current topic.
+   WallpaperWaifu. Topic pills (*Trending, Anime, Games, Nature, Cars, Space, Cyberpunk, Movies*)
+   load themed feeds; **refresh** re-pulls the current topic.
 2. Or type a query — `naruto`, `cyberpunk`, `genshin`, `rainy city`, `jdm car`…
 3. Pick a source (`all`, `motionbgs`, `desktophut`, `moewalls`, `wallpaperwaifu`) and quality.
 4. Hit **Download** on a card. Videos are written to `projects\myprojects`; DesktopHut scene
@@ -38,8 +38,10 @@ page. Only the data source changes: instead of the Steam Workshop feed (which ne
 Discover loads four free wallpaper sites. No Steam account is needed, and this unlocks Discover
 on editions where the Workshop feed does not work.
 
-Browsing tries the free sites directly from inside Wallpaper Engine and falls back to the local
-helper when a direct fetch fails. Click a card to see its poster or WebM preview and real details
+Browsing tries the local helper first and falls back to direct site fetches when it is unavailable.
+The footer shows **`N loaded · 4 free sources`** for four-source feeds and **`N found`** for
+searches; if the helper is offline and the legacy two-source fallback is active, it shows
+**`N / 35,875+`**. Click a card to see its poster or WebM preview and real details
 (source, type, quality, size, tags) in the native right-hand panel. There is no Properties block.
 The panel's **Open** link opens the source page, **Copy** copies it, **More** searches for a
 related tag, and **Folder** appears after install. The panel's `×` clears the selection.
@@ -98,7 +100,7 @@ wallpaper-finder\
     uninstall.cmd    restore the original Wallpaper Engine UI
     wallpaper-finder-we.js  injected native Discover integration
   tests\
-    api-smoke.ps1    end-to-end API check (add -Pagination / -DownloadScene for the deep checks)
+    api-smoke.ps1    end-to-end API check (add -Pagination / -DownloadScene / -DownloadVideo for the deep checks)
   .cache\
     library.json     installed-page manifest (safe to delete)
 ```

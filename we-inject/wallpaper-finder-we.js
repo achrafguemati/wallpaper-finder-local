@@ -1180,8 +1180,8 @@
   }
 
   function feedCounterText() {
-    if (state.mode === 'search') return state.items.length + ' found';
     if (state.legacyMode) return state.items.length + ' / 35,875+';
+    if (state.mode === 'search') return state.items.length + ' found';
     return state.items.length + ' loaded · 4 free sources';
   }
 
