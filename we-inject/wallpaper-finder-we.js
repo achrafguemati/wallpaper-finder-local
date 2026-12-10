@@ -66,6 +66,9 @@
   var enterTries = 0;
   var hostObserver = null;
   var viewObserver = null;
+  var playlistCoverObserver = null;
+  var playlistCoverTimer = 0;
+  var monitorCoverTimer = 0;
 
   function q(sel, root) { return (root || document).querySelector(sel); }
   function qa(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
@@ -692,10 +695,9 @@
       'body.wf-free-mode .browseWallpaperBrowseContainerLeft,body.wf-free-mode .browseWallpaperBrowseContainerLeftTop,body.wf-free-mode .browseWallpaperGridParent,body.wf-free-mode .browseWallpaperGridAndNavigationView,body.wf-free-mode .browseWallpaperGridView{max-width:calc(100vw - 36px)!important;min-width:0!important}',
       'body.wf-free-mode .browseWallpaperBrowseContainerLeft{overflow:hidden!important}',
 
-      /* Keep the native Mobile / Displays / Settings row, but size source
-         tabs by their labels like the native Installed page. */
-      'body.wf-free-mode .browseWallpaperSourceContainer .sourceBox{display:flex!important;justify-content:flex-start!important;max-width:100%!important}',
-      'body.wf-free-mode .browseWallpaperSourceContainer .sourceBox>.browserSourceGroupButton,body.wf-free-mode .browseWallpaperSourceContainer .sourceBox>.browserSourceButton,body.wf-free-mode .browseWallpaperSourceContainer .browserSourceGroupButton>.browserSourceButton{flex:0 0 auto!important;width:auto!important;min-width:0!important}',
+      /* Keep the native Mobile / Displays / Settings row. The native
+         .sourceBox flex layout (33% Installed group + space-between) gives
+         the exact tab widths/gaps as the Installed page. */
 
       /* compact search/sort controls for narrow windows */
       '@media (max-width:1100px){',
@@ -899,6 +901,14 @@
     var inner = q('.wallpaperBrowseInner');
     if (inner) inner.scrollTop = 0;
     if (grid) { try { grid.scrollTop = 0; } catch (e) { } }
+  }
+
+  function restoreScroll(el, top) {
+    if (!el) return;
+    el.scrollTop = top;
+    if (window.requestAnimationFrame) {
+      requestAnimationFrame(function () { el.scrollTop = top; });
+    }
   }
 
   function ensureLayout() {
@@ -1195,10 +1205,10 @@
         state.hasMore = !!data.hasMore;
         state.loading = false;
         state.renderSig = '';
-        var keepScroll = page > 1 ? (q('.wallpaperBrowseInner') || q('.browseWallpaperGridView')) : null;
+        var keepScroll = page > 1 ? (getActiveScroller() || q('.browseWallpaperGridView')) : null;
         var keepTop = keepScroll ? keepScroll.scrollTop : 0;
         render();
-        if (keepScroll) keepScroll.scrollTop = keepTop; else scrollGridTop();
+        if (keepScroll) restoreScroll(keepScroll, keepTop); else scrollGridTop();
         renderPagination();
         selectFirstIfNone();
         log(topic + ' page ' + state.page + ' loaded', items.length, 'added', added);
@@ -1264,10 +1274,10 @@
         state.hasMore = !!data.hasMore;
         state.loading = false;
         state.renderSig = '';
-        var keepScroll = page > 1 ? (q('.wallpaperBrowseInner') || q('.browseWallpaperGridView')) : null;
+        var keepScroll = page > 1 ? (getActiveScroller() || q('.browseWallpaperGridView')) : null;
         var keepTop = keepScroll ? keepScroll.scrollTop : 0;
         render();
-        if (keepScroll) keepScroll.scrollTop = keepTop; else scrollGridTop();
+        if (keepScroll) restoreScroll(keepScroll, keepTop); else scrollGridTop();
         renderPagination();
         selectFirstIfNone();
         log('search page ' + state.page + ' loaded', query, items.length, 'added', added);
@@ -2284,6 +2294,140 @@
     return true;
   }
 
+  function localPreviewUrl(file) {
+    return API + '/api/localpreview?path=' + encodeURIComponent(nativePath(file));
+  }
+
+  function isPlaceholderPreview(value) {
+    var text = String(value || '').trim();
+    return !text || /preview_local\.jpg|preview_url\.jpg|nopreview\.jpg/i.test(text);
+  }
+
+  // Native local wallpapers (loose videos and local project copies) are born
+  // with images/preview_local.jpg. Wallpaper Engine only updates previewsmall
+  // from its thumbnail cache, so both the playlist strip and the Choose
+  // Display boxes keep the grey monitor icon. Point both fields at the
+  // helper, which serves the project's preview.jpg or an ffmpeg cover frame.
+  function hydrateWallpaperPreview(wallpaper) {
+    if (!wallpaper || !wallpaper.file) return false;
+    var file = nativePath(wallpaper.file);
+    if (!/^[a-z]:\//i.test(file) && !/^projects\//i.test(file)) return false;
+
+    var preview = String(wallpaper.preview || '');
+    var small = String(wallpaper.previewsmall || '');
+    var needPreview = isPlaceholderPreview(preview);
+    var needSmall = isPlaceholderPreview(small);
+    if (!needPreview && !needSmall) return false;
+
+    var url = localPreviewUrl(file);
+    var changed = false;
+    if (needPreview && preview !== url) { wallpaper.preview = url; changed = true; }
+    if (needSmall && small !== url) { wallpaper.previewsmall = url; changed = true; }
+    return changed;
+  }
+
+  function hydratePlaylistCovers(force) {
+    checkHelper(force).then(function (online) {
+      if (online) hydratePlaylistCoversNow();
+    });
+  }
+
+  function hydratePlaylistCoversNow() {
+    try {
+      var ctrl = window.browseWallpapersCtrl;
+      if (!ctrl) return false;
+
+      var seen = [];
+      var changed = 0;
+
+      function visitWallpaper(wallpaper) {
+        if (!wallpaper || typeof wallpaper !== 'object' || seen.indexOf(wallpaper) >= 0) return;
+        seen.push(wallpaper);
+        if (hydrateWallpaperPreview(wallpaper)) changed++;
+      }
+
+      function visitPlaylist(playlist) {
+        if (!playlist || !playlist.items) return;
+        for (var i = 0; i < playlist.items.length; i++) {
+          var item = playlist.items[i];
+          if (!item) continue;
+          visitWallpaper(item.wallpaper);
+          if (item.stub) visitWallpaper(item.stub.wallpaper);
+        }
+      }
+
+      function visitMonitor(monitor) {
+        if (!monitor || typeof monitor !== 'object') return;
+        visitWallpaper(monitor.wallpaper);
+        if (monitor.group) {
+          visitWallpaper(monitor.group.wallpaper);
+          visitPlaylist(monitor.group.playlist);
+        }
+        visitPlaylist(monitor.playlist);
+      }
+
+      if (ctrl.wallpapers) {
+        for (var i = 0; i < ctrl.wallpapers.length; i++) visitWallpaper(ctrl.wallpapers[i]);
+      }
+      if (ctrl.monitors) {
+        for (var m = 0; m < ctrl.monitors.length; m++) visitMonitor(ctrl.monitors[m]);
+      }
+      if (ctrl.monitorGroups) {
+        var groups = ctrl.monitorGroups;
+        if (groups.length) {
+          for (var g = 0; g < groups.length; g++) {
+            visitWallpaper(groups[g] && groups[g].wallpaper);
+            visitPlaylist(groups[g] && groups[g].playlist);
+          }
+        }
+        else {
+          for (var key in groups) {
+            if (!Object.prototype.hasOwnProperty.call(groups, key)) continue;
+            visitWallpaper(groups[key] && groups[key].wallpaper);
+            visitPlaylist(groups[key] && groups[key].playlist);
+          }
+        }
+      }
+      visitMonitor(ctrl.selectedMonitor);
+
+      if (changed) {
+        applyNativeBrowseScope();
+        try {
+          var host = q('.browseMonitorSelectionContainer');
+          var scope = host && window.angular && window.angular.element(host).scope();
+          if (scope && scope.$applyAsync) scope.$applyAsync(function () { });
+        } catch (e) { }
+        log('local previews filled', changed);
+      }
+      return true;
+    } catch (e) {
+      log('local previews failed', e.message);
+      return false;
+    }
+  }
+
+  function watchPlaylistCovers() {
+    var container = q('#PlaylistContainer');
+    if (!container) return;
+    if (!window.MutationObserver) { hydratePlaylistCovers(); return; }
+    if (playlistCoverObserver) playlistCoverObserver.disconnect();
+    playlistCoverObserver = new MutationObserver(function () {
+      clearTimeout(playlistCoverTimer);
+      playlistCoverTimer = setTimeout(function () { hydratePlaylistCovers(); }, 120);
+    });
+    playlistCoverObserver.observe(container, { childList: true, subtree: true });
+    hydratePlaylistCovers(true);
+  }
+
+  function watchMonitorCovers() {
+    document.addEventListener('click', function () {
+      clearTimeout(monitorCoverTimer);
+      monitorCoverTimer = setTimeout(function () {
+        if (q('.browseMonitorSelectionContainer')) hydratePlaylistCovers(true);
+      }, 350);
+    }, true);
+  }
+
   function saveLibraryCache(entries) {
     try {
       window.localStorage.setItem(LIBRARY_CACHE_KEY, JSON.stringify(entries || []));
@@ -2401,6 +2545,7 @@
     syncSortFromUi();
     setTimeout(function () { loadChunk(true); }, 80);
     hydrateLibrary();
+    watchPlaylistCovers();
     log('free discover opened');
   }
 
@@ -2585,6 +2730,13 @@
     setTimeout(function () { hydrateLibraryWhenReady(0); }, 300);
     setTimeout(function () { if (state.libraryEntries.length) registerLibraryEntries(); }, 2500);
     setTimeout(function () { if (state.libraryEntries.length) registerLibraryEntries(); }, 6000);
+    // Fill placeholder playlist / Choose Display previews from project
+    // preview.jpg files or cached ffmpeg covers as Angular builds them.
+    setTimeout(watchPlaylistCovers, 600);
+    setTimeout(watchPlaylistCovers, 2500);
+    setTimeout(function () { hydratePlaylistCovers(true); }, 6000);
+    setInterval(function () { hydratePlaylistCovers(); }, 8000);
+    watchMonitorCovers();
 
     window.__wf = {
       enter: enterFreeMode,

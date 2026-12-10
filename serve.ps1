@@ -130,6 +130,30 @@ function Get-CoverUrl {
     'http://localhost:' + $Port + '/api/cover?path=' + [Uri]::EscapeDataString($VideoPath)
 }
 
+function Get-LocalPreviewFile {
+    param([string]$SourcePath)
+
+    try {
+        if ([string]::IsNullOrWhiteSpace($SourcePath)) { return $null }
+        $candidate = $SourcePath
+        if (-not [IO.Path]::IsPathRooted($candidate)) { $candidate = Join-Path $WeRoot $candidate }
+        $full = [IO.Path]::GetFullPath($candidate)
+        $root = [IO.Path]::GetFullPath((Join-Path $WeRoot 'projects')).TrimEnd('\') + '\'
+        if (-not $full.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { return $null }
+
+        $dir = if (Test-Path -LiteralPath $full -PathType Container) { $full } else { Split-Path -Parent $full }
+        foreach ($name in @('preview.jpg', 'preview.gif', 'preview.png', 'thumbnail.jpg')) {
+            $preview = Join-Path $dir $name
+            if (Test-Path -LiteralPath $preview -PathType Leaf) { return $preview }
+        }
+        if ((Test-Path -LiteralPath $full -PathType Leaf) -and (Test-VideoPlayable $full)) {
+            return Get-CoverFile $full
+        }
+    }
+    catch { }
+    return $null
+}
+
 function Get-CoverFile {
     param([string]$VideoPath)
 
@@ -1706,6 +1730,20 @@ try {
                 }
                 if ($coverFile) { Send-File $ctx $coverFile 'image/jpeg' }
                 elseif ($coverSrc) { Send-Bytes $ctx ([byte[]]@()) 'text/plain' 404 }
+                else { Send-Bytes $ctx ([byte[]]@()) 'text/plain' 400 }
+            }
+            elseif ($req.HttpMethod -eq 'GET' -and $path -eq '/api/localpreview') {
+                $previewSrc = [string]$req.QueryString['path']
+                $previewFile = $null
+                if (-not [string]::IsNullOrWhiteSpace($previewSrc)) {
+                    $previewFile = Get-LocalPreviewFile $previewSrc
+                }
+                if ($previewFile) {
+                    $ext = [IO.Path]::GetExtension($previewFile).ToLowerInvariant()
+                    $type = if ($ext -eq '.png') { 'image/png' } elseif ($ext -eq '.gif') { 'image/gif' } else { 'image/jpeg' }
+                    Send-File $ctx $previewFile $type
+                }
+                elseif ($previewSrc) { Send-Bytes $ctx ([byte[]]@()) 'text/plain' 404 }
                 else { Send-Bytes $ctx ([byte[]]@()) 'text/plain' 400 }
             }
             elseif ($req.HttpMethod -eq 'GET' -and $path -eq '/api/preview') {
