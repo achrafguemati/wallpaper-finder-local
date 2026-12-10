@@ -10,8 +10,9 @@ apply it with one click. No Steam account, no Workshop subscription.
   bundle, or redistribute Wallpaper Engine or its installer. Each user must install Wallpaper
   Engine from Steam themselves.
 - Windows 10 or Windows 11 with PowerShell 5.1+.
-- Optional: **ffmpeg** on `PATH`. It is used for video cover thumbnails and for automatically
-  converting HEVC (H.265) downloads to H.264 so they play on Windows without the HEVC extension.
+- Optional: **ffmpeg** on `PATH`. It is used for video cover thumbnails, for automatically
+  converting HEVC (H.265) downloads to H.264 so they play on Windows without the HEVC extension,
+  and for losslessly remuxing fragmented MP4 (DASH) downloads so Wallpaper Engine can play them.
 
 ## Start
 
