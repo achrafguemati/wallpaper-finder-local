@@ -27,7 +27,17 @@ $LibraryFile = Join-Path $ScriptRoot '.cache\library.json'
 $MyProjects  = Join-Path $WeRoot 'projects\myprojects'
 $WeExe       = Join-Path $WeRoot 'wallpaper64.exe'
 $FfmpegExe   = $null
+$FfprobeExe  = $null
 try { $FfmpegExe = (Get-Command ffmpeg.exe -ErrorAction Stop).Source } catch { }
+try { $FfprobeExe = (Get-Command ffprobe.exe -ErrorAction Stop).Source } catch { }
+$script:H264Encoder = 'libx264'
+if ($FfmpegExe) {
+    try {
+        $encoders = (& $FfmpegExe -hide_banner -encoders 2>$null | Out-String)
+        if ($encoders -match 'h264_nvenc') { $script:H264Encoder = 'h264_nvenc' }
+    }
+    catch { }
+}
 # path|size|mtime -> whether the file is a complete MP4/MOV
 $script:VideoValidity = @{}
 
@@ -203,6 +213,105 @@ function Get-CoverFile {
         return $null
     }
     catch { return $null }
+}
+
+function Get-VideoInfo {
+    param([string]$VideoPath)
+
+    $info = [pscustomobject]@{ codec = ''; width = 0; height = 0 }
+    if ([string]::IsNullOrWhiteSpace($VideoPath) -or
+        -not (Test-Path -LiteralPath $VideoPath -PathType Leaf)) { return $info }
+
+    if ($FfprobeExe) {
+        try {
+            $lines = & $FfprobeExe -v error -select_streams v:0 `
+                -show_entries stream=codec_name,width,height `
+                -of default=noprint_wrappers=1 $VideoPath 2>$null
+            foreach ($line in @($lines)) {
+                $parts = ([string]$line) -split '=', 2
+                if ($parts.Count -ne 2) { continue }
+                $value = $parts[1].Trim()
+                switch ($parts[0].Trim()) {
+                    'codec_name' { $info.codec = $value.ToLowerInvariant() }
+                    'width' {
+                        $w = 0
+                        if ([int]::TryParse($value, [ref]$w) -and $w -gt 0) { $info.width = $w }
+                    }
+                    'height' {
+                        $h = 0
+                        if ([int]::TryParse($value, [ref]$h) -and $h -gt 0) { $info.height = $h }
+                    }
+                }
+            }
+        }
+        catch { }
+    }
+    elseif ($FfmpegExe) {
+        try {
+            $text = (& $FfmpegExe -hide_banner -i $VideoPath 2>&1 | Out-String)
+            $m = [regex]::Match($text, 'Video:\s*([a-z0-9_]+)')
+            if ($m.Success) { $info.codec = $m.Groups[1].Value.ToLowerInvariant() }
+        }
+        catch { }
+    }
+    return $info
+}
+
+function ConvertTo-H264Video {
+    param([string]$VideoPath)
+
+    if (-not $FfmpegExe) { return $false }
+    if (-not (Test-Path -LiteralPath $VideoPath -PathType Leaf)) { return $false }
+
+    $info = Get-VideoInfo $VideoPath
+    if ($info.codec -ne 'hevc' -and $info.codec -ne 'h265') { return $true }
+
+    $tmp = $VideoPath + '.h264.tmp'
+    Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+
+    $filters = @()
+    if ($info.width -gt 1920) {
+        $filters = @('-vf', 'scale=1920:-2:flags=lanczos')
+    }
+
+    $attempts = @()
+    if ($script:H264Encoder -eq 'h264_nvenc') {
+        $attempts += ,@('-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '23', '-b:v', '0')
+    }
+    $attempts += ,@('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21')
+
+    foreach ($encoder in $attempts) {
+        Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+        $quotedIn  = '"' + $VideoPath + '"'
+        $quotedOut = '"' + $tmp + '"'
+        $ffArgs = @(
+            '-hide_banner', '-loglevel', 'error', '-y',
+            '-i', $quotedIn
+        ) + $filters + $encoder + @(
+            '-pix_fmt', 'yuv420p', '-an', '-movflags', '+faststart',
+            '-f', 'mp4', $quotedOut
+        )
+        try {
+            $proc = Start-Process -FilePath $FfmpegExe -ArgumentList $ffArgs `
+                -WindowStyle Hidden -PassThru
+            if (-not $proc.WaitForExit(900000)) {
+                try { $proc.Kill() } catch { }
+                continue
+            }
+            if ($proc.ExitCode -ne 0) { continue }
+            if (-not (Test-Path -LiteralPath $tmp) -or (Get-Item -LiteralPath $tmp).Length -lt 1024) { continue }
+
+            $check = Get-VideoInfo $tmp
+            if ($check.codec -ne 'h264' -or $check.width -le 0) { continue }
+
+            Move-Item -LiteralPath $tmp -Destination $VideoPath -Force
+            return $true
+        }
+        catch { }
+    }
+
+    Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+    return $false
 }
 
 function Test-VideoPlayable {
@@ -1459,6 +1568,13 @@ function Save-Wallpaper {
     while (Test-Path -LiteralPath $dest) {
         $existing = Get-Item -LiteralPath $dest
         if ($existing.Length -gt 0) {
+            $info = Get-VideoInfo $dest
+            if ($info.codec -eq 'hevc' -or $info.codec -eq 'h265') {
+                if (-not (ConvertTo-H264Video $dest)) {
+                    throw 'This video is HEVC (H.265) and could not be converted to H.264. Install ffmpeg with libx264 support, then try again.'
+                }
+                $existing = Get-Item -LiteralPath $dest
+            }
             $result = [pscustomobject]@{
                 path     = $dest
                 folder   = $MyProjects
@@ -1493,6 +1609,18 @@ function Save-Wallpaper {
     if ($size -lt 1024) {
         Remove-Item -LiteralPath $dest -Force -ErrorAction SilentlyContinue
         throw 'Download failed - the server returned an empty file.'
+    }
+
+    # Wallpaper Engine plays videos through the Windows media stack. Windows
+    # does not include an HEVC decoder by default, so H.265 downloads fail to
+    # open (error 80040154). Convert them to universally supported H.264.
+    $info = Get-VideoInfo $dest
+    if ($info.codec -eq 'hevc' -or $info.codec -eq 'h265') {
+        if (-not (ConvertTo-H264Video $dest)) {
+            Remove-Item -LiteralPath $dest -Force -ErrorAction SilentlyContinue
+            throw 'This video is HEVC (H.265) and could not be converted to H.264. Install ffmpeg with libx264 support, then try again.'
+        }
+        $size = (Get-Item -LiteralPath $dest).Length
     }
 
     $result = [pscustomobject]@{
