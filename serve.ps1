@@ -218,14 +218,14 @@ function Get-CoverFile {
 function Get-VideoInfo {
     param([string]$VideoPath)
 
-    $info = [pscustomobject]@{ codec = ''; width = 0; height = 0 }
+    $info = [pscustomobject]@{ codec = ''; width = 0; height = 0; brand = '' }
     if ([string]::IsNullOrWhiteSpace($VideoPath) -or
         -not (Test-Path -LiteralPath $VideoPath -PathType Leaf)) { return $info }
 
     if ($FfprobeExe) {
         try {
             $lines = & $FfprobeExe -v error -select_streams v:0 `
-                -show_entries stream=codec_name,width,height `
+                -show_entries stream=codec_name,width,height:format_tags=major_brand `
                 -of default=noprint_wrappers=1 $VideoPath 2>$null
             foreach ($line in @($lines)) {
                 $parts = ([string]$line) -split '=', 2
@@ -233,6 +233,7 @@ function Get-VideoInfo {
                 $value = $parts[1].Trim()
                 switch ($parts[0].Trim()) {
                     'codec_name' { $info.codec = $value.ToLowerInvariant() }
+                    'TAG:major_brand' { $info.brand = $value.ToLowerInvariant() }
                     'width' {
                         $w = 0
                         if ([int]::TryParse($value, [ref]$w) -and $w -gt 0) { $info.width = $w }
@@ -312,6 +313,64 @@ function ConvertTo-H264Video {
 
     Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
     return $false
+}
+
+function Repair-FragmentedMp4 {
+    param([string]$VideoPath)
+
+    # Without ffprobe/ffmpeg we cannot detect or remux a fragmented MP4, so
+    # leave the file alone instead of failing every download.
+    if (-not $FfmpegExe -or -not $FfprobeExe) { return $true }
+    if (-not (Test-Path -LiteralPath $VideoPath -PathType Leaf)) { return $false }
+
+    $info = Get-VideoInfo $VideoPath
+    # Fragmented MP4s (moof boxes) are common for DASH downloads. Wallpaper
+    # Engine's DirectShow stack refuses to open them, even when the video is
+    # valid H.264. Remuxing to a regular MP4 fixes playback losslessly.
+    if ($info.brand -ne 'dash' -and $info.brand -ne 'iso6') { return $true }
+
+    $tmp = $VideoPath + '.remux.tmp'
+    Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+
+    $quotedIn  = '"' + $VideoPath + '"'
+    $quotedOut = '"' + $tmp + '"'
+    $ffArgs = @(
+        '-hide_banner', '-loglevel', 'error', '-y',
+        '-i', $quotedIn,
+        '-c', 'copy', '-movflags', '+faststart',
+        '-f', 'mp4', $quotedOut
+    )
+    try {
+        $proc = Start-Process -FilePath $FfmpegExe -ArgumentList $ffArgs `
+            -WindowStyle Hidden -PassThru
+        if (-not $proc.WaitForExit(300000)) {
+            try { $proc.Kill() } catch { }
+            Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+            return $false
+        }
+        if ($proc.ExitCode -ne 0) {
+            Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+            return $false
+        }
+        if (-not (Test-Path -LiteralPath $tmp) -or (Get-Item -LiteralPath $tmp).Length -lt 1024) {
+            Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+            return $false
+        }
+
+        $check = Get-VideoInfo $tmp
+        if ($check.codec -ne $info.codec -or $check.width -le 0 -or
+            $check.brand -eq 'dash' -or $check.brand -eq 'iso6') {
+            Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+            return $false
+        }
+
+        Move-Item -LiteralPath $tmp -Destination $VideoPath -Force
+        return $true
+    }
+    catch {
+        Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+        return $false
+    }
 }
 
 function Test-VideoPlayable {
@@ -1573,8 +1632,11 @@ function Save-Wallpaper {
                 if (-not (ConvertTo-H264Video $dest)) {
                     throw 'This video is HEVC (H.265) and could not be converted to H.264. Install ffmpeg with libx264 support, then try again.'
                 }
-                $existing = Get-Item -LiteralPath $dest
             }
+            if (-not (Repair-FragmentedMp4 $dest)) {
+                throw 'This video uses a fragmented MP4 container that could not be repaired. Install ffmpeg, then try again.'
+            }
+            $existing = Get-Item -LiteralPath $dest
             $result = [pscustomobject]@{
                 path     = $dest
                 folder   = $MyProjects
@@ -1620,8 +1682,12 @@ function Save-Wallpaper {
             Remove-Item -LiteralPath $dest -Force -ErrorAction SilentlyContinue
             throw 'This video is HEVC (H.265) and could not be converted to H.264. Install ffmpeg with libx264 support, then try again.'
         }
-        $size = (Get-Item -LiteralPath $dest).Length
     }
+    if (-not (Repair-FragmentedMp4 $dest)) {
+        Remove-Item -LiteralPath $dest -Force -ErrorAction SilentlyContinue
+        throw 'This video uses a fragmented MP4 container that could not be repaired. Install ffmpeg, then try again.'
+    }
+    $size = (Get-Item -LiteralPath $dest).Length
 
     $result = [pscustomobject]@{
         path     = $dest
