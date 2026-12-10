@@ -2,7 +2,16 @@
 
 Local wallpaper browser for Wallpaper Engine. Opens on a **Discover** feed, searches four **free**
 animated-wallpaper sites, previews each wallpaper, installs it into `projects\myprojects`, and can
-apply it with one click. No Steam, no account, no Workshop.
+apply it with one click. No Steam account, no Workshop subscription.
+
+## Requirements
+
+- **Wallpaper Engine** installed and licensed through Steam. This project does **not** include,
+  bundle, or redistribute Wallpaper Engine or its installer. Each user must install Wallpaper
+  Engine from Steam themselves.
+- Windows 10 or Windows 11 with PowerShell 5.1+.
+- Optional: **ffmpeg** on `PATH`. It is used for video cover thumbnails and for automatically
+  converting HEVC (H.265) downloads to H.264 so they play on Windows without the HEVC extension.
 
 ## Start
 
@@ -16,7 +25,8 @@ required for detail previews from MoeWalls/WallpaperWaifu and for **Install** / 
 
 ## Download and patch
 
-1. On GitHub, open the repository and choose **Code → Download ZIP**.
+1. On GitHub, open the **Releases** page and download the latest `wallpaper-finder-local-*.zip`
+   (or use **Code → Download ZIP** for the latest source).
 2. Extract the ZIP anywhere, for example `C:\Tools\wallpaper-finder-local`.
 3. Double-click **`patch-wallpaper-engine.bat`**. If Wallpaper Engine is not found automatically,
    paste its folder when asked.
@@ -25,8 +35,15 @@ required for detail previews from MoeWalls/WallpaperWaifu and for **Install** / 
    previewing wallpapers.
 
 The patch backs up `ui\dist\index.html` before changing it. To undo, run
-**`unpatch-wallpaper-engine.bat`** and restart Wallpaper Engine. Wallpaper Engine updates replace
-the UI, so run the patch again after an update.
+**`unpatch-wallpaper-engine.bat`** and restart Wallpaper Engine.
+
+## Updates
+
+- Download the newest release (or `git pull`) and replace the tool files.
+- Run **`patch-wallpaper-engine.bat`** again after replacing the files.
+- A Wallpaper Engine update also overwrites `ui\dist`, so re-run the patch after any Wallpaper
+  Engine update.
+- There is no automatic updater; check the GitHub Releases page for new versions.
 
 ## Use
 
@@ -153,3 +170,9 @@ wallpaper-finder\
 - The server listens on `localhost` only and only fetches from the four supported sites.
 - Scene packages and videos are both supported now. The crash fix
   (`wallpaper-engine-wake-crash-fix`) is unrelated and untouched by this tool.
+
+## License
+
+MIT - see [LICENSE](LICENSE). Wallpaper Engine is a separate commercial product by Skutta
+Software GmbH; it is not covered by this license and must not be redistributed with this
+project.
