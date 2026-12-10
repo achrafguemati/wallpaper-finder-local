@@ -557,14 +557,14 @@
       'body.wf-free-mode .browseWallpaperFilter',
       '{display:none!important}',
       'body.wf-free-mode .filterBtn .browseFilterActiveClass{display:none!important}',
-      'body.wf-free-mode .browseWallpaperSearchContainerSort{position:relative;z-index:40}',
+      'body.wf-free-mode .browseWallpaperSearchContainerSort{position:relative;z-index:1}',
       'body.wf-free-mode .browseWallpaperPagination.wf-has-our-pagination > *:not(#wf-free-pagination){display:none!important}',
       'body.wf-free-mode .browseWallpaperGridView .browseWallpaperImage:not(.wf-card){display:none!important}',
       'body.wf-free-mode .browseWallpaperGridView{padding-top:0!important}',
       'body.wf-free-mode .browseWallpaperSourceContainer{margin-top:0}',
       'body.wf-free-mode .browseWallpaperGridView{margin-top:-26px}',
       'body.wf-free-mode #wf-preview-panel{margin-top:-32px;height:calc(100% + 32px)}',
-      'body.wf-free-mode .browseWallpaperPagination{position:relative!important;z-index:6;margin-top:6px!important}',
+      'body.wf-free-mode .browseWallpaperPagination{position:relative!important;z-index:1;margin-top:6px!important}',
 
       /* generated Installed covers are 16:9: fill the native square card and
          the detail preview instead of letterboxing them. Native scene cards
@@ -696,7 +696,6 @@
          tabs by their labels like the native Installed page. */
       'body.wf-free-mode .browseWallpaperSourceContainer .sourceBox{display:flex!important;justify-content:flex-start!important;max-width:100%!important}',
       'body.wf-free-mode .browseWallpaperSourceContainer .sourceBox>.browserSourceGroupButton,body.wf-free-mode .browseWallpaperSourceContainer .sourceBox>.browserSourceButton,body.wf-free-mode .browseWallpaperSourceContainer .browserSourceGroupButton>.browserSourceButton{flex:0 0 auto!important;width:auto!important;min-width:0!important}',
-      'body.wf-free-mode .browseWallpaperSourceContainer .browserSourceButton{padding-left:10px!important;padding-right:10px!important}',
 
       /* compact search/sort controls for narrow windows */
       '@media (max-width:1100px){',
@@ -1029,7 +1028,7 @@
     card.setAttribute('data-page', item.page);
     card.setAttribute('aria-label', item.title);
     card.title = item.title;
-    if (item.thumb) card.style.backgroundImage = 'url(' + thumbUrl(item.thumb) + ')';
+    if (item.thumb) observeThumb(card, thumbUrl(item.thumb));
 
     card.appendChild(make('div', 'selectBorder'));
     if (state.installed[item.page]) {
@@ -1062,6 +1061,34 @@
       ev.stopImmediatePropagation();
     });
     return card;
+  }
+
+  var thumbObserver = null;
+
+  function loadCardThumb(card) {
+    var url = card.getAttribute('data-thumb');
+    if (!url) return;
+    card.removeAttribute('data-thumb');
+    card.style.backgroundImage = 'url(' + url + ')';
+  }
+
+  function observeThumb(card, url) {
+    card.setAttribute('data-thumb', url);
+    if (!window.IntersectionObserver) {
+      loadCardThumb(card);
+      return;
+    }
+    if (!thumbObserver) {
+      thumbObserver = new IntersectionObserver(function (entries) {
+        for (var i = 0; i < entries.length; i++) {
+          var entry = entries[i];
+          if (!entry.isIntersecting) continue;
+          loadCardThumb(entry.target);
+          thumbObserver.unobserve(entry.target);
+        }
+      }, { root: getActiveScroller() || null, rootMargin: '400px 0px' });
+    }
+    thumbObserver.observe(card);
   }
 
   var sentinelObserver = null;
@@ -1107,6 +1134,7 @@
     }
     state.renderSig = sig;
 
+    if (thumbObserver) { thumbObserver.disconnect(); thumbObserver = null; }
     grid.innerHTML = '';
     var fragment = document.createDocumentFragment();
     items.forEach(function (item) { fragment.appendChild(makeCard(item)); });
