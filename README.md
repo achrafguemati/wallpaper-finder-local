@@ -16,13 +16,19 @@ apply it with one click. No Steam account, no Workshop subscription.
 
 ## Start
 
-Double-click **`start.cmd`** to run the helper with a visible console window, or
-**`start-hidden.cmd`** to run it in the background. The browser UI opens at
+After you patch Wallpaper Engine, the helper is managed automatically. A tiny hidden watcher
+starts at login (and immediately after patching) and starts the helper in the background whenever
+Wallpaper Engine is open and not minimized. When Wallpaper Engine is minimized or closed, the
+helper is stopped as well.
+
+You can still double-click **`start.cmd`** to run the helper with a visible console window, or
+**`start-hidden.cmd`** to run one in the background yourself. The browser UI opens at
 `http://localhost:17890` (or the next free port if that one is taken).
 
-Close the console window (or stop the hidden PowerShell process) to stop the tool. The native
-Wallpaper Engine Discover page still browses and searches without the helper, but the helper is
-required for detail previews from MoeWalls/WallpaperWaifu and for **Install** / **Use wallpaper**.
+Close the console window (or stop the hidden PowerShell process) to stop a manually started
+helper. The native Wallpaper Engine Discover page still browses and searches without the helper,
+but the helper is required for detail previews from MoeWalls/WallpaperWaifu and for
+**Install** / **Use wallpaper**.
 
 ## Download and patch
 
@@ -32,8 +38,8 @@ required for detail previews from MoeWalls/WallpaperWaifu and for **Install** / 
 3. Double-click **`patch-wallpaper-engine.bat`**. If Wallpaper Engine is not found automatically,
    paste its folder when asked.
 4. Restart Wallpaper Engine and open **Discover**.
-5. Double-click **`start.cmd`** to start the helper. Keep its console open while installing or
-   previewing wallpapers.
+5. That's it — while Wallpaper Engine is open and not minimized, the helper starts automatically.
+   Run **`start.cmd`** only if you want the standalone browser UI or manual control.
 
 The patch backs up `ui\dist\index.html` before changing it. To undo, run
 **`unpatch-wallpaper-engine.bat`** and restart Wallpaper Engine.
@@ -87,15 +93,17 @@ posters are used, so one bad video never breaks the rest of the feed.
 
 **Install** downloads the wallpaper into `projects\myprojects` (a video file, or an extracted
 scene project for DesktopHut scenes) and the button flips to **Reinstall**; **Use wallpaper**
-applies it to your desktop. Both buttons check the helper first: if it is offline, the panel says
-so and offers **Retry** instead of a generic request error. The helper must be running for
-installs, applies and new-source previews; browsing, searching and paging work without it.
+applies it to your desktop. Both buttons check the helper first: if it is starting, the panel
+briefly waits and shows **Starting the wallpaper helper...**; if it is still offline, it offers
+**Retry** and the automatic watcher restarts the helper as soon as Wallpaper Engine is visible
+and not minimized. The helper must be running for installs, applies and new-source previews;
+browsing, searching and paging work without it.
 
 The native **Mobile / Displays / Settings** row and the three source tabs stay visible, and
 switching back to **Installed** or **Workshop** restores the original native layout exactly.
 
 To remove it, run **`unpatch-wallpaper-engine.bat`** (or `we-inject\uninstall.cmd`) and restart
-Wallpaper Engine. The installer backs
+Wallpaper Engine. This also removes the login watcher and stops the automatic helper. The installer backs
 up `ui\dist\index.html` and only adds `scripts\wallpaper-finder-we.js`; Wallpaper Engine updates
 overwrite `ui\dist`, so re-run the installer after an update. The native Discover layout is
 intended for windows **1280px wide or larger**; narrower windows can clip the source tabs or sort
@@ -121,8 +129,9 @@ parser in `serve.ps1` may need a small update.
 
 ```
 wallpaper-finder\
-  start.cmd          double-click launcher (visible console)
-  start-hidden.cmd   launcher in the background
+  start.cmd          manual launcher (visible console)
+  start-hidden.cmd   manual launcher in the background
+  watch-helper.ps1   hidden watcher: starts/stops the helper with Wallpaper Engine
   serve.ps1          local server + preview + search + install/use logic
   public\
     index.html       UI shell

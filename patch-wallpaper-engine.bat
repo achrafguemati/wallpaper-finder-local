@@ -48,7 +48,7 @@ echo.
 if errorlevel 1 goto :failed
 echo.
 echo Done. Restart Wallpaper Engine, then open the Discover tab.
-echo Run start.cmd to launch the wallpaper helper.
+echo The wallpaper helper now starts and stops automatically with Wallpaper Engine.
 echo To undo, run unpatch-wallpaper-engine.bat.
 echo.
 pause

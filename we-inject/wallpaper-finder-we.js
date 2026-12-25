@@ -147,7 +147,8 @@
   var helperState = { at: 0, ok: false };
   function checkHelper(force) {
     var now = Date.now();
-    if (!force && now - helperState.at < 15000) return Promise.resolve(helperState.ok);
+    var ttl = helperState.ok ? 15000 : 1200;
+    if (!force && now - helperState.at < ttl) return Promise.resolve(helperState.ok);
     return new Promise(function (resolve) {
       var xhr = new XMLHttpRequest();
       var done = false;
@@ -173,6 +174,16 @@
       xhr.onerror = function () { finish(false); };
       xhr.ontimeout = function () { finish(false); };
       try { xhr.send(); } catch (e) { finish(false); }
+    });
+  }
+
+  function waitForHelper(attempts, onWait) {
+    return checkHelper(true).then(function (ok) {
+      if (ok || attempts <= 1) return ok;
+      if (onWait) onWait();
+      return new Promise(function (resolve) { setTimeout(resolve, 550); }).then(function () {
+        return waitForHelper(attempts - 1, null);
+      });
     });
   }
 
@@ -1219,12 +1230,20 @@
       })
       .catch(function (err) {
         if (request !== state.req || !state.active) return;
-        state.loading = false;
-        setStatus('The free wallpaper service is offline. Start the helper with start.cmd, then Retry.', 'error', function () {
-          loadDiscoverPage(topic, page, true);
+        state.loading = true;
+        setStatus('Loading... starting the wallpaper helper');
+        return waitForHelper(10).then(function (ok) {
+          if (request !== state.req || !state.active) return;
+          state.loading = false;
+          if (ok) {
+            return loadDiscoverPage(topic, page, true);
+          }
+          setStatus('The free wallpaper service is offline. Restore Wallpaper Engine or run start.cmd, then Retry.', 'error', function () {
+            loadDiscoverPage(topic, page, true);
+          });
+          renderPagination();
+          log('discover page failed', err.message);
         });
-        renderPagination();
-        log('discover page failed', err.message);
       });
   }
 
@@ -1288,10 +1307,18 @@
       })
       .catch(function (err) {
         if (request !== state.req || !state.active) return;
-        state.loading = false;
-        setStatus('Search failed: ' + err.message, 'error', function () { loadSearchPage(query, page); });
-        renderPagination();
-        log('search failed', err.message);
+        state.loading = true;
+        setStatus('Loading... starting the wallpaper helper');
+        return waitForHelper(10).then(function (ok) {
+          if (request !== state.req || !state.active) return;
+          state.loading = false;
+          if (ok) {
+            return loadSearchPage(query, page);
+          }
+          setStatus('Search failed: ' + err.message, 'error', function () { loadSearchPage(query, page); });
+          renderPagination();
+          log('search failed', err.message);
+        });
       });
   }
 
@@ -2167,7 +2194,7 @@
     syncDetailButtons(d);
     var msg = String((err && err.message) || '');
     if (err && err.code === 'offline') {
-      setPanelLine('Helper offline \u2014 start it with start.cmd, then Retry.', 'error');
+      setPanelLine('Helper offline \u2014 restore Wallpaper Engine (or run start.cmd), then Retry.', 'error');
     } else {
       setPanelLine(prefix + (msg ? ': ' + msg : '.'), 'error');
     }
@@ -2183,12 +2210,12 @@
     syncDetailButtons(d);
     if (ui.retry) ui.retry.hidden = true;
     setPanelLine('Checking helper...');
-    checkHelper(!!forceCheck).then(function (ok) {
+    waitForHelper(10, function () { setPanelLine('Starting the wallpaper helper...'); }).then(function (ok) {
       if (state.drawer !== d) { d.busy = false; return; }
       if (!ok) {
         d.busy = false;
         syncDetailButtons(d);
-        setPanelLine('Helper offline \u2014 start it with start.cmd, then Retry.', 'error');
+        setPanelLine('Helper offline \u2014 restore Wallpaper Engine (or run start.cmd), then Retry.', 'error');
         if (ui.retry) ui.retry.hidden = false;
         return;
       }

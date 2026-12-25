@@ -48,6 +48,7 @@ echo.
 if errorlevel 1 goto :failed
 echo.
 echo Done. Restart Wallpaper Engine to see the normal Discover tab.
+echo Automatic helper startup was removed.
 echo.
 pause
 exit /b 0
