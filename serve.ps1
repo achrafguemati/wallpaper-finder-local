@@ -1450,6 +1450,18 @@ function Get-DiscoverFeed {
 
 # ---------------------------------------------------------------- download
 
+function Get-DesktopHutProjectType {
+    param([string]$ProjectFile)
+    try {
+        $project = Get-Content -LiteralPath $ProjectFile -Raw | ConvertFrom-Json
+        if ($project.type -eq 'web' -or ((-not $project.type) -and $project.file -eq 'index.html')) {
+            return 'web'
+        }
+    }
+    catch { }
+    return 'scene'
+}
+
 function Install-DesktophutScene {
     param(
         [string]$ZipUrl,
@@ -1465,13 +1477,13 @@ function Install-DesktophutScene {
         $existingProject = Join-Path $dest 'project.json'
         if (Test-Path -LiteralPath $existingProject) {
             $bytes = (Get-ChildItem -LiteralPath $dest -Recurse -File -ErrorAction SilentlyContinue |
-                Measure-Object Length -Sum).Sum
+                Measure-Object -Property Length -Sum).Sum
             return [pscustomobject]@{
                 path     = $existingProject
                 folder   = $dest
                 name     = (Split-Path -Leaf $dest)
                 title    = $safe
-                type     = 'scene'
+                type     = (Get-DesktopHutProjectType $existingProject)
                 bytes    = $bytes
                 existing = $true
                 source   = 'desktophut'
@@ -1492,54 +1504,131 @@ function Install-DesktophutScene {
 
         $projectFile = Get-ChildItem -LiteralPath $tmpRoot -Recurse -File -Filter 'project.json' -ErrorAction SilentlyContinue |
             Select-Object -First 1
-        if (-not $projectFile) { throw 'The DesktopHut package has no project.json.' }
-        $srcDir = $projectFile.DirectoryName
-        if (-not (Test-Path -LiteralPath (Join-Path $srcDir 'scene.pkg'))) {
-            throw 'The DesktopHut package has no scene.pkg.'
+        $indexFile = Get-ChildItem -LiteralPath $tmpRoot -Recurse -File -Filter 'index.html' -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+
+        $isWeb = $false
+        if ($projectFile) {
+            $srcDir = $projectFile.DirectoryName
+            if (Test-Path -LiteralPath (Join-Path $srcDir 'scene.pkg')) {
+                $isWeb = $false
+            }
+            elseif (Test-Path -LiteralPath (Join-Path $srcDir 'index.html')) {
+                $isWeb = $true
+            }
+            else {
+                throw 'The DesktopHut package has no scene.pkg or index.html.'
+            }
+        }
+        elseif ($indexFile) {
+            $srcDir = $indexFile.DirectoryName
+            $isWeb = $true
+        }
+        else {
+            throw 'The DesktopHut package has no project.json or index.html.'
         }
 
         New-Item -ItemType Directory -Path $dest -Force | Out-Null
         Copy-Item -Path (Join-Path $srcDir '*') -Destination $dest -Recurse -Force
 
         $previewName = 'preview.jpg'
-        $previewDest = Join-Path $dest 'preview.jpg'
-        if (-not (Test-Path -LiteralPath $previewDest)) {
-            $copied = $false
-            foreach ($candidate in @('original-preview.jpg', 'thumbnail.jpg')) {
-                $sourcePreview = Join-Path $dest $candidate
-                if (Test-Path -LiteralPath $sourcePreview) {
-                    Copy-Item -LiteralPath $sourcePreview -Destination $previewDest -Force
-                    $copied = $true
+        if ($isWeb) {
+            $previewName = ''
+            foreach ($candidate in @('preview.jpg', 'preview.png', 'preview.gif', 'preview.webp', 'original-preview.jpg', 'thumbnail.jpg', 'thumbnail.png')) {
+                if (Test-Path -LiteralPath (Join-Path $dest $candidate)) {
+                    $previewName = $candidate
                     break
                 }
             }
-            if (-not $copied) {
-                foreach ($candidate in @('preview.png', 'thumbnail.png')) {
+            if (-not $previewName) {
+                $image = Get-ChildItem -LiteralPath $dest -Recurse -File -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Extension -match '^\.(jpe?g|png|gif|webp)$' } |
+                    Sort-Object Length -Descending |
+                    Select-Object -First 1
+                if ($image) {
+                    $ext = $image.Extension.ToLowerInvariant()
+                    if ($ext -eq '.png') { $previewName = 'preview.png' }
+                    elseif ($ext -eq '.gif') { $previewName = 'preview.gif' }
+                    elseif ($ext -eq '.webp') { $previewName = 'preview.webp' }
+                    else { $previewName = 'preview.jpg' }
+                    $previewDest = Join-Path $dest $previewName
+                    if ($image.FullName -ne $previewDest) {
+                        Copy-Item -LiteralPath $image.FullName -Destination $previewDest -Force
+                    }
+                }
+                else {
+                    $previewName = 'preview.jpg'
+                }
+            }
+        }
+        else {
+            $previewDest = Join-Path $dest 'preview.jpg'
+            if (-not (Test-Path -LiteralPath $previewDest)) {
+                $copied = $false
+                foreach ($candidate in @('original-preview.jpg', 'thumbnail.jpg')) {
                     $sourcePreview = Join-Path $dest $candidate
                     if (Test-Path -LiteralPath $sourcePreview) {
-                        Copy-Item -LiteralPath $sourcePreview -Destination (Join-Path $dest 'preview.png') -Force
-                        $previewName = 'preview.png'
+                        Copy-Item -LiteralPath $sourcePreview -Destination $previewDest -Force
+                        $copied = $true
                         break
+                    }
+                }
+                if (-not $copied) {
+                    foreach ($candidate in @('preview.png', 'thumbnail.png')) {
+                        $sourcePreview = Join-Path $dest $candidate
+                        if (Test-Path -LiteralPath $sourcePreview) {
+                            if ($candidate -eq 'thumbnail.png') {
+                                Copy-Item -LiteralPath $sourcePreview -Destination (Join-Path $dest 'preview.png') -Force
+                            }
+                            $previewName = 'preview.png'
+                            break
+                        }
                     }
                 }
             }
         }
 
-        $project = Get-Content -LiteralPath (Join-Path $dest 'project.json') -Raw | ConvertFrom-Json
-        $project | Add-Member -NotePropertyName title -NotePropertyValue $safe -Force
-        $project | Add-Member -NotePropertyName preview -NotePropertyValue $previewName -Force
-        if (-not $project.file) { $project | Add-Member -NotePropertyName file -NotePropertyValue 'scene.json' -Force }
+        $projectPath = Join-Path $dest 'project.json'
+        if ($isWeb) {
+            if (Test-Path -LiteralPath $projectPath) {
+                $project = Get-Content -LiteralPath $projectPath -Raw | ConvertFrom-Json
+            }
+            else {
+                $project = [pscustomobject]@{
+                    contentrating = 'Everyone'
+                    description   = 'Imported from DesktopHut.'
+                    file          = 'index.html'
+                    preview       = $previewName
+                    title         = $safe
+                    type          = 'web'
+                }
+            }
+            $project | Add-Member -NotePropertyName title -NotePropertyValue $safe -Force
+            $project | Add-Member -NotePropertyName preview -NotePropertyValue $previewName -Force
+            $project | Add-Member -NotePropertyName type -NotePropertyValue 'web' -Force
+            $project | Add-Member -NotePropertyName file -NotePropertyValue 'index.html' -Force
+        }
+        else {
+            $project = Get-Content -LiteralPath $projectPath -Raw | ConvertFrom-Json
+            $project | Add-Member -NotePropertyName title -NotePropertyValue $safe -Force
+            $project | Add-Member -NotePropertyName preview -NotePropertyValue $previewName -Force
+            if (-not $project.file) {
+                $project | Add-Member -NotePropertyName file -NotePropertyValue 'scene.json' -Force
+            }
+        }
         $projectJson = ConvertTo-Json -InputObject $project -Depth 10
-        [IO.File]::WriteAllText((Join-Path $dest 'project.json'), $projectJson, (New-Object Text.UTF8Encoding($false)))
+        [IO.File]::WriteAllText($projectPath, $projectJson, (New-Object Text.UTF8Encoding($false)))
 
         $bytes = (Get-ChildItem -LiteralPath $dest -Recurse -File -ErrorAction SilentlyContinue |
-            Measure-Object Length -Sum).Sum
+            Measure-Object -Property Length -Sum).Sum
+        $finalType = 'scene'
+        if ($isWeb) { $finalType = 'web' }
         return [pscustomobject]@{
-            path     = (Join-Path $dest 'project.json')
+            path     = $projectPath
             folder   = $dest
             name     = (Split-Path -Leaf $dest)
             title    = $safe
-            type     = 'scene'
+            type     = $finalType
             bytes    = $bytes
             existing = $false
             source   = 'desktophut'

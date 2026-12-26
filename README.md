@@ -59,8 +59,8 @@ The patch backs up `ui\dist\index.html` before changing it. To undo, run
    load themed feeds; **refresh** re-pulls the current topic.
 2. Or type a query — `naruto`, `cyberpunk`, `genshin`, `rainy city`, `jdm car`…
 3. Pick a source (`all`, `motionbgs`, `desktophut`, `moewalls`, `wallpaperwaifu`) and quality.
-4. Hit **Download** on a card. Videos are written to `projects\myprojects`; DesktopHut scene
-   packages are extracted into a folder there.
+4. Hit **Download** on a card. Videos are written to `projects\myprojects`; DesktopHut
+   packages (scene projects or HTML5 web wallpapers) are extracted into a folder there.
 5. Press **Use wallpaper** to apply it immediately. The button uses Wallpaper Engine's own command
    line, so no restart is needed. To browse it in the UI later, press **Reload Wallpaper Engine**
    and open **Installed**.
@@ -117,7 +117,7 @@ crash-fix project.
 | Source | What it is | Notes |
 |---|---|---|
 | motionbgs.com | 4K animated wallpapers, anime/game focused | direct `.mp4` (3840×2160 and 1920×1080) |
-| desktophut.com | 4K animated wallpapers, large catalogue | scene `.zip` (`project.json` + `scene.pkg`) or direct `.mp4` |
+| desktophut.com | 4K animated wallpapers, large catalogue | scene `.zip` (`project.json` + `scene.pkg`), HTML5 web `.zip` (`index.html` + assets), or direct `.mp4` |
 | moewalls.com | anime/game live wallpapers | WebM preview; 1080p H.264 `.mp4` download |
 | wallpaperwaifu.com | anime/game live wallpapers | WebM preview; 1080p H.264 `.mp4` download |
 
@@ -169,8 +169,10 @@ wallpaper-finder\
 - Downloads keep their original title as the filename/folder, so they are searchable in WE.
 - Duplicate titles are detected: if the file or scene folder is already in `myprojects`, it is
   reused instead of downloaded again.
-- DesktopHut scene packages are extracted, their `project.json` title is set to the feed title,
-  and a `preview.jpg` is created from the package artwork so Wallpaper Engine shows them correctly.
+- DesktopHut packages are extracted and repaired: scene projects keep their `project.json` +
+  `scene.pkg`; HTML5 web packages (identified by `index.html`, even when DesktopHut labels them
+  Scene) get a generated `project.json` with `type: web`. The title is set to the feed title and
+  a `preview.jpg` is created from the package artwork so Wallpaper Engine shows them correctly.
 - Thumbnails are proxied and cached in `.cache\thumbs` (safe to delete; it refills itself).
 - Installed state is remembered in `.cache\library.json`; missing records are rebuilt from
   `myprojects` on startup, so deleting the cache only loses icons/source links. The injected
